@@ -563,7 +563,10 @@ class LocalVideoProcessor(
         val filter = "scale=w=${profile.width}:h=${profile.fitHeight}:force_original_aspect_ratio=decrease," +
             "pad=${profile.width}:${profile.fitHeight}:(ow-iw)/2:(oh-ih)/2," +
             "crop=${profile.width}:${profile.height}," +
-            "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2," +
+            // Write the square-pixel tag. Without it, WhatsApp re-encodes even
+            // a 1152x1920 clip to 720p when it is forwarded to Status.
+            "setsar=1"
         return listOf(
             "-y",
             "-hide_banner",
@@ -632,7 +635,7 @@ class LocalVideoProcessor(
         "-i", quote("anullsrc=channel_layout=stereo:sample_rate=44100"),
         "-map", "0:v:0",
         "-map", "1:a:0",
-        "-vf", quote("scale=out_color_matrix=bt601:out_range=tv,format=yuv420p"),
+        "-vf", quote("scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,setsar=1"),
         "-c:v", "libx264",
         "-preset", "medium",
         "-tune", "stillimage",
