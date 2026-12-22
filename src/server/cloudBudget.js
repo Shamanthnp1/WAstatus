@@ -280,13 +280,18 @@ class CloudBudget {
    * Room for `count` more messages on top of `reserved` already promised to
    * open deliveries?
    */
-  canSpend(count, reserved = 0) {
+  /**
+   * @param {{ignoreDaily?: boolean}} [options] ignoreDaily: only the monthly
+   *   budget applies (fallback when no other line can deliver, and codes that
+   *   were already admitted under the daily share)
+   */
+  canSpend(count, reserved = 0, { ignoreDaily = false } = {}) {
     this._rollover();
     const s = this.state;
     if (s.billableSeen) return false;
     const need = Math.max(0, count) + Math.max(0, reserved);
     if (s.monthSent + need > this.monthlyLimit) return false;
-    if (s.dayLimit !== null && s.daySent + need > s.dayLimit) return false;
+    if (!ignoreDaily && s.dayLimit !== null && s.daySent + need > s.dayLimit) return false;
     return true;
   }
 

@@ -762,10 +762,15 @@ const CLOUD_BUDGET = CLOUD_LINE ? new CloudBudget({
 // Every line that can take a delivery: the Cloud API line, then the Baileys
 // lines that still run. Baileys-only work (connecting, the lease, shutdown)
 // keeps using WA_LINES.
+const BAILEYS_DELIVERY_LINES = WA_LINES.filter((line) => !line.replacedByCloud);
 const DELIVERY_LINES = [
   ...(CLOUD_LINE ? [CLOUD_LINE] : []),
-  ...WA_LINES.filter((line) => !line.replacedByCloud),
+  ...BAILEYS_DELIVERY_LINES,
 ];
+// When no Baileys number works, the Cloud API line takes over and may use the
+// rest of the month's free messages, not just today's share. CLOUD_FALLBACK=off
+// keeps it to the daily share.
+const CLOUD_FALLBACK = process.env.CLOUD_FALLBACK !== 'off';
 // Set on SIGTERM: Azure starts the new container before it stops the old one.
 // The old one must hang up and stay down, or the two fight over the same
 // WhatsApp login (code 440), which is what put both numbers into 403.
@@ -793,7 +798,13 @@ function lineTag(line) { return `[WA ${line.id}]`; }
 // login between servers, so it has no reason to stop during a move.
 function lineStatus(line) {
   if (line.kind === 'cloud') {
-    if (line.connected) return cloudCanTake(1) ? 'connected' : 'paused';
+    if (line.connected) {
+      if (cloudCanTake(1)) return 'connected';
+      // Today's share is used: 'fallback' while it covers for dead Baileys
+      // numbers, 'paused' while Baileys carries the traffic.
+      if (cloudFallbackActive() && cloudCanTake(1, { fallback: true })) return 'fallback';
+      return 'paused';
+    }
     return line.stopped ? 'stopped' : 'disconnected';
   }
   if (!WHATSAPP_ENABLED) return 'disabled';
@@ -815,19 +826,49 @@ function cloudReservedMessages() {
 }
 
 // Room in the Cloud API budget for a new delivery of `clipCount` clips?
-function cloudCanTake(clipCount = 1) {
-  return !!CLOUD_BUDGET && CLOUD_BUDGET.canSpend(clipCount, cloudReservedMessages());
+// fallback: only the monthly budget counts (see CLOUD_FALLBACK).
+function cloudCanTake(clipCount = 1, { fallback = false } = {}) {
+  return !!CLOUD_BUDGET
+    && CLOUD_BUDGET.canSpend(clipCount, cloudReservedMessages(), { ignoreDaily: fallback });
 }
 
-// Can this line take a new delivery of `clipCount` clips?
-function lineCanTake(line, clipCount = 1) {
-  return isLineReady(line) && (line.kind !== 'cloud' || cloudCanTake(clipCount));
+function baileysReady() {
+  return BAILEYS_DELIVERY_LINES.some(isLineReady);
 }
 
-// True while at least one line can deliver. The mobile routes refuse new
-// uploads with 503 otherwise.
+// No Baileys number can deliver, so the Cloud API line covers for them.
+function cloudFallbackActive() {
+  return CLOUD_FALLBACK && !!CLOUD_LINE && isLineReady(CLOUD_LINE) && !baileysReady();
+}
+
+// Which line a new code points at, in this order:
+//   1. Cloud API, while today's share of its free messages lasts
+//   2. a Baileys number (the least busy one)
+//   3. Cloud API again when no Baileys number works, using the rest of the
+//      month's free messages
+// Clips over the Cloud API's 16 MiB limit skip step 1 and go to Baileys.
+// Returns { line, fallback } or null when nothing can deliver.
+function chooseDeliveryLine(files) {
+  const clips = files.length;
+  const oversized = files.some((file) => Number(file.sizeBytes) > CLOUD_VIDEO_MAX_BYTES);
+  const cloudUp = !!CLOUD_LINE && isLineReady(CLOUD_LINE);
+  if (cloudUp && !oversized && cloudCanTake(clips)) return { line: CLOUD_LINE, fallback: false };
+  const baileys = pickDeliveryLine(BAILEYS_DELIVERY_LINES, activeDeliveriesOn);
+  if (baileys) return { line: baileys, fallback: false };
+  if (cloudFallbackActive() && cloudCanTake(oversized ? 1 : clips, { fallback: true })) {
+    // An oversized code here only gets the one-message "too large" notice.
+    return { line: CLOUD_LINE, fallback: true };
+  }
+  return null;
+}
+
+// True while some line can take a delivery of `clipCount` clips. The mobile
+// routes refuse new uploads with 503 otherwise.
 function isWhatsAppDeliveryAvailable(clipCount = 1) {
-  return DELIVERY_LINES.some((line) => lineCanTake(line, clipCount));
+  const cloudUp = !!CLOUD_LINE && isLineReady(CLOUD_LINE);
+  if (cloudUp && cloudCanTake(clipCount)) return true;
+  if (baileysReady()) return true;
+  return cloudFallbackActive() && cloudCanTake(clipCount, { fallback: true });
 }
 
 // Open (not yet delivered) activation codes pointed at this line.
@@ -1189,13 +1230,16 @@ function createDeliverySession(files, caption = '', preferredCode = null, assetK
   if (!Array.isArray(files) || files.length === 0) {
     throw new Error('Cannot create an empty delivery session.');
   }
-  // Point the new code at a connected line with the fewest open deliveries
-  // (and, for the Cloud API line, room in its message budget for every clip).
-  // The mobile routes check isWhatsAppDeliveryAvailable() first; this catches
-  // a line that dropped or filled up in between.
-  const line = pickDeliveryLine(DELIVERY_LINES, activeDeliveriesOn, (candidate) => lineCanTake(candidate, files.length));
-  if (!line) {
+  // Cloud API's free share first, then Baileys, then Cloud API as a fallback
+  // (chooseDeliveryLine). The mobile routes check isWhatsAppDeliveryAvailable()
+  // first; this catches a line that dropped or filled up in between.
+  const choice = chooseDeliveryLine(files);
+  if (!choice) {
     throw new MobileUploadError(503, DELIVERY_UNAVAILABLE_MESSAGE);
+  }
+  const { line } = choice;
+  if (choice.fallback) {
+    console.log(`${lineTag(line)} Fallback: no Baileys number can deliver, this code uses the Cloud API (${CLOUD_BUDGET.summary()})`);
   }
   const activationCode = preferredCode && !sessions.has(preferredCode)
     ? preferredCode
@@ -1419,7 +1463,7 @@ async function syncCloudUsageFromMeta() {
 }
 
 async function sendCloudText(line, to, message) {
-  if (!CLOUD_BUDGET.canSpend(1, cloudReservedMessages())) {
+  if (!CLOUD_BUDGET.canSpend(1, cloudReservedMessages(), { ignoreDaily: cloudFallbackActive() })) {
     console.log(`${lineTag(line)} Reply skipped: the message budget is full (${CLOUD_BUDGET.summary()})`);
     return false;
   }
@@ -1663,12 +1707,14 @@ async function handleIncomingMessage(line, from, text) {
   }
 
   // Cloud API line: never deliver past the message budget. A code made for
-  // this line already has its clips reserved; a code made for another number
-  // needs room now. Telling the user would cost a message too, so it stays quiet.
+  // this line was admitted under the budget and already has its clips
+  // reserved, so only the monthly total is checked again. A code made for
+  // another number needs room now. Telling the user would cost a message too,
+  // so it stays quiet.
   if (line.kind === 'cloud') {
     const room = session.lineId === line.id
-      ? CLOUD_BUDGET.canSpend(0, cloudReservedMessages())
-      : cloudCanTake(session.files.length);
+      ? CLOUD_BUDGET.canSpend(0, cloudReservedMessages(), { ignoreDaily: true })
+      : cloudCanTake(session.files.length, { fallback: cloudFallbackActive() });
     if (!room) {
       console.warn(`${lineTag(line)} Not delivering ${code}: ${CLOUD_BUDGET.pausedReason(cloudReservedMessages()) || 'message budget full'} (${CLOUD_BUDGET.summary()})`);
       return;
