@@ -1,2 +1,5 @@
-StatusDrop 1.1.1
-• Explains why StatusDrop deliveries can pause, and how StatusDrop MAX sends clips from your own WhatsApp or a second number you own
+StatusDrop 1.1.2
+• Sharper Status videos: clips are now 1152×1920, a size WhatsApp keeps in full HD when you follow the posting steps
+• Pick up to 500 MB of videos at once, up to 10 minutes in total. Videos of 16 MB or more give the best quality
+• Removed the 90-second option and the StatusDrop MAX popup
+• When a new version is out, the app asks you to update before you continue
