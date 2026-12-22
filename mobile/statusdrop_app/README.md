@@ -9,13 +9,13 @@ It's available on [Google Play](https://play.google.com/store/apps/details?id=co
 The same source builds two apps (Android product flavors, see [SOURCE.md](SOURCE.md)):
 
 - **`global`**, StatusDrop on Google Play: delivery through the StatusDrop WhatsApp numbers only. In Delivery method, the self-host options are shown greyed out with "(only available in MAX version)" and a link to [wastatusvideo.com/max](https://www.wastatusvideo.com/max). It contains no Node runtime, bot, foreground service or self-host code.
-- **`max`**, StatusDrop MAX (`com.wastatusvideo.statusdrop.max`), downloaded from the website: adds self-host delivery from the user's own number, either to their "Message yourself" chat or through a second number acting as a bot. It runs nodejs-mobile and the Baileys bot in `selfhost/` inside a `:selfhost` foreground service.
+- **`max`**, StatusDrop MAX (`com.wastatusvideo.statusdrop.max`), downloaded from the website: replaces the StatusDrop number with self-host delivery from the user's own number, either to their "Message yourself" chat or through a second number acting as a bot. It runs nodejs-mobile and the Baileys bot in `selfhost/` inside a `:selfhost` foreground service.
 
 Community and support: [Discord](https://discord.gg/aT4TNMQEK8), linked from the app's About & support sheet.
 
 ## Implemented flow
 
-1. The Android system picker selects up to 3 videos / 300 MiB total, or up to 10 photos.
+1. The Android system picker selects up to 3 videos (500 MiB and 10 minutes total), or up to 10 photos.
 2. Selected documents are copied to private app cache.
 3. Pinned FFmpegKit/x264 compresses and splits them locally.
 4. After local compression, the app automatically uploads only the finished clips through the StatusDrop mobile API.
@@ -34,11 +34,11 @@ The app uses the backend's `/api/mobile/*` routes. The old website compressor wa
 |---|---:|
 | Android version | Android 10 / API 29 or newer |
 | CPU architecture | ARM64 (`arm64-v8a`) only |
-| Source selection | 3 videos, 300 MiB total, or 10 photos |
-| Generated delivery | 20 clips maximum |
+| Source selection | 3 videos (500 MiB and 10 minutes total), or 10 photos (500 MiB total) |
+| Generated delivery | 24 clips maximum |
 | Accepted clip size | 15,800,000 bytes (60,000,000 for 1080p no splitting) |
 | 1080p profile (`hd29`) | 1080×1920, up to 29 seconds, H.264 CRF 23 |
-| 1080p no splitting (`hd90`) | 1080×1920, one clip up to 89 seconds, same bitrate; longer sources split into 89-second parts |
+| 1080p no splitting (`hd90`, MAX only) | 1080×1920, one clip up to 89 seconds, same bitrate; longer sources split into 89-second parts |
 | 720p profile (`long59`) | 720×1280, up to 59 seconds, H.264 CRF 24 |
 | Photo clips (`photo5`) | 1080×1920, 5 seconds per photo, H.264 CRF 18, silent AAC, photo fitted on black |
 | Encode retries | 3 bounded attempts per clip |

@@ -6,10 +6,10 @@ const path = require('path');
 const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 
-const MAX_MOBILE_CLIPS = 20;
+const MAX_MOBILE_CLIPS = 24;
 // Default per-clip cap: WhatsApp's long-standing 16 MB passthrough limit.
 const MAX_CLIP_BYTES = 15_800_000;
-const MAX_TOTAL_BYTES = 300 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 500 * 1024 * 1024;
 const UPLOAD_IDLE_TTL_MS = 10 * 60 * 1000;
 const UPLOAD_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
 const CLIP_UPLOAD_TIMEOUT_MS = 6 * 60 * 1000;
@@ -77,7 +77,7 @@ function validateMobileManifest(body) {
     }
     totalBytes += raw.sizeBytes;
     if (totalBytes > MAX_TOTAL_BYTES) {
-      throw new MobileUploadError(413, 'Processed clips exceed the 300 MB total limit.');
+      throw new MobileUploadError(413, 'Processed clips exceed the 500 MB total limit.');
     }
     if (!Number.isFinite(raw.durationSeconds) || raw.durationSeconds <= 0 ||
         raw.durationSeconds > profile.maxDuration + 0.75) {

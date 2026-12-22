@@ -39,7 +39,7 @@ const LAST_DELIVERY_FILE = path.join(DATA_DIR, 'last-delivery.json');
 const LOG_FILE = path.join(DATA_DIR, 'bot.log');
 
 const MAX_LINE_BYTES = 1024 * 1024;
-const MAX_CLIPS = 20;
+const MAX_CLIPS = 24;
 const MAX_CLIP_BYTES = 100 * 1024 * 1024;
 const MAX_THUMB_CHARS = 64 * 1024;
 const CODE_PATTERN = /^[A-Z0-9]{9}$/;

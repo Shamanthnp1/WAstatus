@@ -34,8 +34,11 @@ class LocalVideoProcessor(
     companion object {
         private const val MAX_FILES = 3
         const val MAX_PHOTO_FILES = 10
-        private const val MAX_TOTAL_BYTES = 300L * 1024L * 1024L
-        private const val MAX_OUTPUT_CLIPS = 20
+        private const val MAX_TOTAL_BYTES = 500L * 1024L * 1024L
+
+        // 10 minutes of selected video; the half second covers container rounding.
+        private const val MAX_TOTAL_VIDEO_SECONDS = 600.5
+        private const val MAX_OUTPUT_CLIPS = 24
         private const val MAX_ATTEMPTS = 3
         private const val WAKE_LOCK_WINDOW_MS = 30L * 60L * 1000L
     }
@@ -262,6 +265,7 @@ class LocalVideoProcessor(
     private fun parseSources(rawVideos: List<*>): List<SourceVideo> {
         val selectedRoot = File(cacheDir, "selected").canonicalFile
         var totalBytes = 0L
+        var totalSeconds = 0.0
         return rawVideos.mapIndexed { index, raw ->
             throwIfCancelled()
             val map = raw as? Map<*, *>
@@ -277,13 +281,17 @@ class LocalVideoProcessor(
             }
             totalBytes += file.length()
             require(totalBytes <= MAX_TOTAL_BYTES) {
-                "Selected videos exceed the 300 MB limit."
+                "Selected videos exceed the 500 MB limit."
             }
             val metadata = readMetadata(file)
             require(
                 metadata.durationSeconds > 0.0 && metadata.width > 0 && metadata.height > 0,
             ) {
                 "Could not read playable video content from video ${index + 1}."
+            }
+            totalSeconds += metadata.durationSeconds
+            require(totalSeconds <= MAX_TOTAL_VIDEO_SECONDS) {
+                "Selected videos are longer than the 10-minute total limit."
             }
             SourceVideo(
                 file = file,
@@ -312,7 +320,7 @@ class LocalVideoProcessor(
             }
             totalBytes += file.length()
             require(totalBytes <= MAX_TOTAL_BYTES) {
-                "Selected photos exceed the 300 MB limit."
+                "Selected photos exceed the 500 MB limit."
             }
             SourceVideo(
                 file = file,

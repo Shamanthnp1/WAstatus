@@ -1,8 +1,11 @@
 import 'dart:convert';
 
+import '../edition.dart';
+
 /// How finished clips reach the user's WhatsApp.
 enum DeliveryMode {
-  /// Default: clips upload to StatusDrop and our WhatsApp numbers send them.
+  /// Play build only: clips upload to StatusDrop and our WhatsApp numbers
+  /// send them.
   statusDrop('statusdrop'),
 
   /// Self-host method 1: the user's own WhatsApp sends to "Message yourself".
@@ -23,29 +26,52 @@ enum DeliveryMode {
     DeliveryMode.secondNumber => 'My second number as a bot',
   };
 
-  static DeliveryMode fromId(Object? value) => DeliveryMode.values.firstWhere(
-    (mode) => mode.id == value,
-    orElse: () => DeliveryMode.statusDrop,
-  );
+  /// The methods listed in Delivery method. MAX has no StatusDrop number; the
+  /// Play build lists every method and shows the self-host ones locked.
+  static List<DeliveryMode> get available => Edition.current.hasSelfHost
+      ? const [DeliveryMode.ownNumber, DeliveryMode.secondNumber]
+      : DeliveryMode.values;
+
+  /// Used until the user picks a method, and for unknown or retired ids.
+  static DeliveryMode get defaultMode => Edition.current.hasSelfHost
+      ? DeliveryMode.ownNumber
+      : DeliveryMode.statusDrop;
+
+  /// A saved 'statusdrop' choice in MAX (from an older version) becomes
+  /// [defaultMode].
+  static DeliveryMode fromId(Object? value) {
+    final mode = DeliveryMode.values.firstWhere(
+      (mode) => mode.id == value,
+      orElse: () => defaultMode,
+    );
+    return available.contains(mode) ? mode : defaultMode;
+  }
 }
 
 /// Persisted self-host choice. The linked number mirrors what the bot last
 /// reported, so the app can show it without starting the bot.
 class SelfHostSettings {
-  const SelfHostSettings({
-    this.mode = DeliveryMode.statusDrop,
-    this.linkedNumber,
-  });
+  /// Leave [mode] out for the edition's [DeliveryMode.defaultMode]. It is
+  /// resolved when read, so `const SelfHostSettings()` works in both builds.
+  const SelfHostSettings({DeliveryMode? mode, this.linkedNumber})
+    : _mode = mode;
 
-  final DeliveryMode mode;
+  final DeliveryMode? _mode;
   final String? linkedNumber;
+
+  DeliveryMode get mode {
+    final mode = _mode;
+    return mode != null && DeliveryMode.available.contains(mode)
+        ? mode
+        : DeliveryMode.defaultMode;
+  }
 
   SelfHostSettings copyWith({
     DeliveryMode? mode,
     String? linkedNumber,
     bool clearLinkedNumber = false,
   }) => SelfHostSettings(
-    mode: mode ?? this.mode,
+    mode: mode ?? _mode,
     linkedNumber: clearLinkedNumber ? null : linkedNumber ?? this.linkedNumber,
   );
 

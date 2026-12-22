@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../edition.dart';
 import '../models/self_host.dart';
 
 /// One poster in a tutorial.
@@ -25,20 +24,9 @@ abstract final class TutorialSteps {
         'WhatsApp > Settings > Storage and data. Set Media upload quality and Auto-download quality to HD quality.',
   );
 
-  /// One-time setup, shown before any delivery method. The Play build has
-  /// one delivery method, so it has nothing to pick (and does not ship the
-  /// second poster, which shows linking your own WhatsApp).
-  static List<TutorialStep> get setup => Edition.current.hasSelfHost
-      ? const [
-          _turnOnHd,
-          TutorialStep(
-            asset: 'assets/tutorial/setup/setup_02.webp',
-            title: 'Pick a delivery method',
-            description:
-                'Tap the 3-dot menu > Delivery method. Keep the StatusDrop number, or link your own WhatsApp.',
-          ),
-        ]
-      : const [_turnOnHd];
+  /// One-time setup, shown before any delivery method. MAX links a number
+  /// in Delivery method; its own tutorial covers that.
+  static const setup = <TutorialStep>[_turnOnHd];
 
   /// Default flow: a StatusDrop number sends the clips.
   static const statusDrop = <TutorialStep>[
@@ -524,9 +512,7 @@ class SetupGuideCard extends StatelessWidget {
         leading: Icon(Icons.checklist_rounded, color: scheme.primary),
         title: Text('Before you start', style: theme.textTheme.titleMedium),
         subtitle: Text(
-          steps.length > 1
-              ? 'Turn on HD in WhatsApp and pick a delivery method. One time only.'
-              : 'Turn on HD in WhatsApp. One time only.',
+          'Turn on HD in WhatsApp. One time only.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
           ),

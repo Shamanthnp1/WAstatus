@@ -1,3 +1,5 @@
+import '../edition.dart';
+
 /// Encoding profiles. Must match `EncodingProfile` in LocalVideoProcessor.kt
 /// and `PROFILES` in the server's src/server/mobileUpload.js.
 enum QualityProfile {
@@ -86,9 +88,14 @@ enum QualityProfile {
   /// A caution shown under the option, if any.
   final String? note;
 
-  /// Profiles offered for videos, in display order.
-  static List<QualityProfile> get videoProfiles =>
-      values.where((profile) => !profile.isPhoto).toList(growable: false);
+  /// Profiles offered for videos, in display order. [hd90] is MAX only.
+  static List<QualityProfile> get videoProfiles => values
+      .where(
+        (profile) =>
+            !profile.isPhoto &&
+            (profile != hd90 || Edition.current.hasSelfHost),
+      )
+      .toList(growable: false);
 
   static QualityProfile fromId(String value) => values.firstWhere(
     (profile) => profile.id == value,

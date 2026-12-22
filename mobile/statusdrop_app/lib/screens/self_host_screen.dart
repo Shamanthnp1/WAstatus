@@ -313,7 +313,7 @@ class _SelfHostScreenState extends State<SelfHostScreen> {
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),
                 const SizedBox(height: 16),
-                for (final option in DeliveryMode.values) ...[
+                for (final option in DeliveryMode.available) ...[
                   _ModeCard(
                     mode: option,
                     selected: option == mode,

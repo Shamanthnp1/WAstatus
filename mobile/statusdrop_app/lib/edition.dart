@@ -5,8 +5,8 @@ enum Edition {
   /// The Google Play build: delivery through the StatusDrop number only.
   global,
 
-  /// Sideloaded from the website: adds self-host delivery from the user's own
-  /// WhatsApp number.
+  /// Sideloaded from the website: self-host delivery from the user's own
+  /// WhatsApp number, instead of the StatusDrop number.
   max;
 
   bool get hasSelfHost => this == Edition.max;
@@ -16,7 +16,7 @@ enum Edition {
 }
 
 /// Shown in the app. Keep in step with `version:` in pubspec.yaml.
-const appVersionName = '1.1.1';
+const appVersionName = '1.2.0';
 
 /// "StatusDrop" or "StatusDrop MAX".
 String get appDisplayName =>

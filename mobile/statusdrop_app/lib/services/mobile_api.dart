@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../edition.dart';
 import '../models/processed_clip.dart';
 import '../models/quality_profile.dart';
 
@@ -47,8 +48,8 @@ class MobileApi {
     _client.connectionTimeout = const Duration(seconds: 30);
   }
 
-  static const _maxClips = 20;
-  static const _maxTotalBytes = 300 * 1024 * 1024;
+  static const _maxClips = 24;
+  static const _maxTotalBytes = 500 * 1024 * 1024;
   static const _maxResponseBytes = 1024 * 1024;
 
   final HttpClient _client;
@@ -233,7 +234,7 @@ class MobileApi {
     }
     if (clips.length > _maxClips) {
       throw const MobileApiException(
-        'A delivery can contain at most 20 clips. Choose shorter videos.',
+        'A delivery can contain at most $_maxClips clips. Choose shorter videos.',
       );
     }
     final ordered = [...clips]..sort((a, b) => a.order.compareTo(b.order));
@@ -259,7 +260,7 @@ class MobileApi {
       totalBytes += clip.sizeBytes;
       if (totalBytes > _maxTotalBytes) {
         throw const MobileApiException(
-          'Processed clips exceed the 300 MB total limit.',
+          'Processed clips exceed the 500 MB total limit.',
         );
       }
     }
@@ -277,6 +278,7 @@ class MobileApi {
       request = await _client
           .openUrl('PUT', uri)
           .timeout(const Duration(seconds: 30));
+      _setAppHeaders(request);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.headers.contentType = ContentType('video', 'mp4');
       request.contentLength = clip.sizeBytes;
@@ -321,6 +323,17 @@ class MobileApi {
     }
   }
 
+  /// Tells the server which build is calling, so it can answer old or
+  /// edition-specific clients (for example by asking them to update).
+  static void _setAppHeaders(HttpClientRequest request) {
+    request.headers
+      ..set(
+        'X-StatusDrop-Edition',
+        Edition.current.hasSelfHost ? 'max' : 'global',
+      )
+      ..set('X-StatusDrop-Version', appVersionName);
+  }
+
   Future<Map<String, Object?>> _requestJson(
     String method,
     Uri uri, {
@@ -333,6 +346,7 @@ class MobileApi {
       request = await _client
           .openUrl(method, uri)
           .timeout(const Duration(seconds: 30));
+      _setAppHeaders(request);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (bearerToken != null) {

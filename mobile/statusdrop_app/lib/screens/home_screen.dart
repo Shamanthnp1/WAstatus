@@ -50,8 +50,14 @@ class _SelfHostOutcome {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const maxFiles = 3;
   static const maxPhotos = 10;
-  static const maxBytes = 300 * 1024 * 1024;
+  static const maxBytes = 500 * 1024 * 1024;
+
+  /// Total length of the selected videos (photos do not count).
+  static const maxVideoSeconds = 600;
   static const _selfHostCodeLifetime = Duration(minutes: 15);
+
+  /// Under the bot's 90-second idle close for WhatsApp (WA_IDLE_CLOSE_MS).
+  static const _keepWarmInterval = Duration(seconds: 60);
   static const _ratingAfterDeliveries = 2;
 
   /// The Google Play listing (the global edition).
@@ -65,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<NativeVideoEvent>? _eventSubscription;
   StreamSubscription<SelfHostEvent>? _selfHostSubscription;
   Timer? _countdownTimer;
+  Timer? _keepWarmTimer;
   SelfHostSettings _deliverySettings = const SelfHostSettings();
   _SelfHostOutcome? _selfHostOutcome;
 
@@ -97,6 +104,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool get _isBusy => _isPicking || _isProcessing || _isUploading;
 
   int get _totalBytes => _videos.fold(0, (sum, video) => sum + video.sizeBytes);
+
+  double get _totalVideoSeconds =>
+      _videos.fold(0, (sum, video) => sum + _countedSeconds(video));
+
+  /// Photos have no length. An unknown video length counts as 0 here; the
+  /// native processor checks the real total before compressing.
+  static double _countedSeconds(VideoSource video) =>
+      video.isPhoto ? 0 : video.durationSeconds ?? 0;
 
   int get _processedBytes =>
       _processedClips.fold(0, (sum, clip) => sum + clip.sizeBytes);
@@ -141,6 +156,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _handleNativeEvent,
       onError: (Object error) {
         if (!mounted) return;
+        _stopKeepWarm();
         setState(() {
           _isProcessing = false;
           _statusMessage = 'Processing failed: $error';
@@ -152,8 +168,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_loadDeliverySettings());
     if (!Edition.current.hasSelfHost) {
       unawaited(_loadAppState());
-      // Each time the Play build opens, point people to MAX.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _showMaxPrompt());
     }
   }
 
@@ -161,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
+    _keepWarmTimer?.cancel();
     _eventSubscription?.cancel();
     _selfHostSubscription?.cancel();
     if (_ownsMobileApi) _mobileApi.close();
@@ -247,6 +262,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
     } catch (_) {
       // Try again on the next resume.
+    }
+  }
+
+  /// MAX: the bot connects to WhatsApp only when a command needs it and
+  /// closes an idle connection after 90 seconds, so sending used to start
+  /// with a long "Connecting to your WhatsApp". Connect early instead.
+  bool get _canPrewarm =>
+      Edition.current.hasSelfHost &&
+      _selfHostMode &&
+      _deliverySettings.linkedNumber != null;
+
+  /// Opens WhatsApp in the background. Leaves the bridge connected for the
+  /// send that follows, which disconnects when it is done.
+  void _prewarmWhatsApp() {
+    if (_canPrewarm) unawaited(_quietStatus(verify: true));
+  }
+
+  /// While compressing, any command resets the bot's idle timer.
+  void _startKeepWarm() {
+    _stopKeepWarm();
+    if (!_canPrewarm) return;
+    _keepWarmTimer = Timer.periodic(_keepWarmInterval, (_) {
+      if (!mounted || !_isProcessing) {
+        _stopKeepWarm();
+        return;
+      }
+      unawaited(_quietStatus());
+    });
+  }
+
+  void _stopKeepWarm() {
+    _keepWarmTimer?.cancel();
+    _keepWarmTimer = null;
+  }
+
+  Future<void> _quietStatus({bool verify = false}) async {
+    try {
+      await _selfHost.status(verify: verify);
+    } catch (_) {
+      // Only a head start: sending connects again and reports any error.
     }
   }
 
@@ -471,15 +526,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ? await _videoService.pickPhotos(maxFiles: limit - _videos.length)
           : await _videoService.pickVideos(maxFiles: limit - _videos.length);
       var runningBytes = _totalBytes;
+      var runningSeconds = _totalVideoSeconds;
       final accepted = <VideoSource>[];
       final rejected = <VideoSource>[];
+      var overSize = false;
+      var overLength = false;
 
       for (final video in picked) {
-        if (runningBytes + video.sizeBytes <= maxBytes) {
+        final seconds = _countedSeconds(video);
+        final fitsSize = runningBytes + video.sizeBytes <= maxBytes;
+        // The half second matches the native check, which allows rounding.
+        final fitsLength = runningSeconds + seconds <= maxVideoSeconds + 0.5;
+        if (fitsSize && fitsLength) {
           accepted.add(video);
           runningBytes += video.sizeBytes;
+          runningSeconds += seconds;
         } else {
           rejected.add(video);
+          overSize = overSize || !fitsSize;
+          overLength = overLength || !fitsLength;
         }
       }
       for (final video in rejected) {
@@ -508,9 +573,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ? 'No ${noun}s were added.'
             : '${_videos.length} ${_videos.length == 1 ? noun : '${noun}s'} selected.';
       });
+      if (accepted.isNotEmpty) _prewarmWhatsApp();
       if (rejected.isNotEmpty) {
+        final size = '${maxBytes ~/ (1024 * 1024)} MB';
+        final length = '${maxVideoSeconds ~/ 60}-minute';
+        final limits = overSize && overLength
+            ? 'the $size and $length total limits would'
+            : overLength
+            ? 'the $length total limit would'
+            : 'the $size total limit would';
         _showMessage(
-          'Some ${noun}s were not added because the 300 MB total limit would be exceeded.',
+          'Some ${noun}s were not added because $limits be exceeded.',
         );
       }
     } catch (error) {
@@ -610,7 +683,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_videos.isEmpty || _isBusy || _delivery != null) return;
     if (_selfHostMode && _deliverySettings.linkedNumber == null) {
       _showMessage(
-        'Link your WhatsApp number in Delivery method first, or switch back to the StatusDrop number.',
+        'No WhatsApp number is linked yet. Tap ⋮ > Delivery method to link one, then compress.',
       );
       return;
     }
@@ -620,9 +693,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _progress = 0;
       _statusMessage = 'Preparing local compression.';
     });
+    _prewarmWhatsApp();
+    _startKeepWarm();
     try {
       await _videoService.startProcessing(videos: _videos, profile: _profile);
     } catch (error) {
+      _stopKeepWarm();
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
@@ -643,6 +719,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _handleNativeEvent(NativeVideoEvent event) async {
     if (!mounted) return;
+    if (event.type == NativeVideoEventType.completed ||
+        event.type == NativeVideoEventType.cancelled ||
+        event.type == NativeVideoEventType.error) {
+      _stopKeepWarm();
+    }
     setState(() {
       _statusMessage = event.message;
       _progress = event.progress.clamp(0, 1);
@@ -840,27 +921,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (rate == true) await _openPlayListing();
   }
 
-  // -----------------------------------------------------------------------
-  // MAX prompt (Play build only)
-  // -----------------------------------------------------------------------
-  /// Shown once per app start. Leads to Discord or to the Delivery method
-  /// screen, whose MAX card has the Learn more link; never to an APK.
-  Future<void> _showMaxPrompt() async {
-    if (!mounted || _isBusy) return;
-    final choice = await showDialog<_MaxPromptChoice>(
-      context: context,
-      builder: (context) => const _MaxPromptDialog(),
-    );
-    switch (choice) {
-      case _MaxPromptChoice.deliveryMethod:
-        await _openDeliverySettings();
-      case _MaxPromptChoice.discord:
-        await _openSupportLink(_AboutSheet._discordUri);
-      case _MaxPromptChoice.later || null:
-        break;
-    }
-  }
-
   Future<void> _openPlayListing() async {
     try {
       // Opens the Play Store app straight on the listing.
@@ -919,6 +979,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   String _friendlyError(Object error) {
+    // Server and upload messages are written for people: show them in full.
+    if (error is MobileApiException) return error.message;
     final text = error.toString();
     final separator = text.indexOf(': ');
     return separator >= 0 ? text.substring(separator + 2) : text;
@@ -1096,6 +1158,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                         bytes: _totalBytes,
                                         maxBytes: maxBytes,
                                       ),
+                                      if (!_photoJob) ...[
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'For best quality, use videos of at least 16 MB.',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: Theme.of(
+                                                  context,
+                                                ).colorScheme.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
                                       if (_videos.isNotEmpty) ...[
                                         const SizedBox(height: 16),
                                         ..._videos.map(
@@ -1763,9 +1839,10 @@ class _SelectionMeter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final maxMegabytes = maxBytes ~/ (1024 * 1024);
     return Semantics(
       label:
-          '$count of $maxCount $unit selected. ${_HomeScreenState.formatSize(bytes)} of 300 megabytes used.',
+          '$count of $maxCount $unit selected. ${_HomeScreenState.formatSize(bytes)} of $maxMegabytes megabytes used.',
       child: ExcludeSemantics(
         child: Column(
           children: [
@@ -1777,7 +1854,7 @@ class _SelectionMeter extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  '${_HomeScreenState.formatSize(bytes)} / 300 MB',
+                  '${_HomeScreenState.formatSize(bytes)} / $maxMegabytes MB',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
@@ -2677,7 +2754,7 @@ class _AboutSheet extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           Edition.current.hasSelfHost
-              ? 'With the StatusDrop number, StatusDrop does not ask you to enter a phone number. Delivery begins only after you open WhatsApp and send the activation message. The self-host methods ask for the number you link, and that login stays only on this phone.'
+              ? 'StatusDrop MAX asks for the WhatsApp number you link in Delivery method. That login stays only on this phone, and your clips are sent from it without uploading to StatusDrop.'
               : 'StatusDrop does not ask you to enter a phone number. Delivery begins only after you open WhatsApp and send the activation message.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
@@ -2688,86 +2765,6 @@ class _AboutSheet extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.close),
           label: const Text('Close'),
-        ),
-      ],
-    );
-  }
-}
-
-enum _MaxPromptChoice { later, discord, deliveryMethod }
-
-/// Play build: says why StatusDrop deliveries can pause and what MAX offers.
-class _MaxPromptDialog extends StatelessWidget {
-  const _MaxPromptDialog();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final body = theme.textTheme.bodyMedium?.copyWith(height: 1.35);
-    Widget method(String name, String detail) => Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: '$name: ',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            TextSpan(text: detail),
-          ],
-        ),
-        style: body,
-      ),
-    );
-    return AlertDialog(
-      scrollable: true,
-      icon: const Icon(Icons.workspace_premium_outlined),
-      title: const Text('Get StatusDrop MAX'),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'StatusDrop is a free service, and our WhatsApp numbers can’t '
-            'handle too many requests.',
-            style: body,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'For uninterrupted access, download StatusDrop MAX. It’s free and '
-            'sends clips from a number you own. In MAX, open ⋮ > Delivery '
-            'method and choose:',
-            style: body,
-          ),
-          method(
-            DeliveryMode.ownNumber.label,
-            'your own WhatsApp sends the clips to your Message yourself chat.',
-          ),
-          method(
-            DeliveryMode.secondNumber.label,
-            'a second number you own sends the clips to you.',
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Tap Delivery method, then Learn more, to get MAX. Questions? Ask '
-            'us on Discord.',
-            style: body,
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(_MaxPromptChoice.later),
-          child: const Text('Not now'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(_MaxPromptChoice.discord),
-          child: const Text('Discord'),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.of(context).pop(_MaxPromptChoice.deliveryMethod),
-          child: const Text('Delivery method'),
         ),
       ],
     );
