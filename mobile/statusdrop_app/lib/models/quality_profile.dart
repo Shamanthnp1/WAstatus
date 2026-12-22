@@ -2,12 +2,16 @@ import '../edition.dart';
 
 /// Encoding profiles. Must match `EncodingProfile` in LocalVideoProcessor.kt
 /// and `PROFILES` in the server's src/server/mobileUpload.js.
+///
+/// The full-HD profiles are 1152x1920 rather than 1080x1920: WhatsApp on some
+/// phones re-encodes 1080-wide clips to 720p when they are forwarded to
+/// Status, and leaves 1152-wide ones alone.
 enum QualityProfile {
   hd29(
     id: 'hd29',
     label: '1080p HD',
     description: 'Best quality · 29-second parts',
-    width: 1080,
+    width: 1152,
     height: 1920,
     clipSeconds: 29,
     crf: 23,
@@ -19,7 +23,7 @@ enum QualityProfile {
     label: '1080p, no splitting',
     description:
         'One clip up to 90 seconds (the Status limit) · same 1080p bitrate',
-    width: 1080,
+    width: 1152,
     height: 1920,
     clipSeconds: 89,
     crf: 23,
@@ -47,7 +51,7 @@ enum QualityProfile {
     id: 'photo5',
     label: 'Photo clips',
     description: 'Each photo becomes a 5-second 1080p video',
-    width: 1080,
+    width: 1152,
     height: 1920,
     clipSeconds: 5,
     crf: 18,

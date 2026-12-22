@@ -15,21 +15,31 @@ const UPLOAD_ABSOLUTE_TTL_MS = 60 * 60 * 1000;
 const CLIP_UPLOAD_TIMEOUT_MS = 6 * 60 * 1000;
 const FINALIZED_TOMBSTONE_MS = 10 * 60 * 1000;
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
+// Since app 1.2.0 the full-HD profiles are 1152x1920: WhatsApp on some phones
+// re-encodes 1080x1920 clips to 720p when they are forwarded to Status, but
+// leaves 1152x1920 alone. Apps before 1.2.0 still send 1080x1920.
+const FULL_HD_SIZES = Object.freeze([
+  Object.freeze({ width: 1152, height: 1920 }),
+  Object.freeze({ width: 1080, height: 1920 }),
+]);
 // Must match the app's QualityProfile (Dart) and EncodingProfile (Kotlin).
 const PROFILES = Object.freeze({
-  hd29: Object.freeze({ width: 1080, height: 1920, maxDuration: 29, maxClipBytes: MAX_CLIP_BYTES }),
-  long59: Object.freeze({ width: 720, height: 1280, maxDuration: 59, maxClipBytes: MAX_CLIP_BYTES }),
-  // One 1080p clip up to WhatsApp's 90-second Status limit, at the hd29
+  hd29: Object.freeze({ sizes: FULL_HD_SIZES, maxDuration: 29, maxClipBytes: MAX_CLIP_BYTES }),
+  long59: Object.freeze({
+    sizes: Object.freeze([Object.freeze({ width: 720, height: 1280 })]),
+    maxDuration: 59,
+    maxClipBytes: MAX_CLIP_BYTES,
+  }),
+  // One full-HD clip up to WhatsApp's 90-second Status limit, at the hd29
   // bitrate. About 44 MB at most, so a bigger cap and a longer upload window.
   hd90: Object.freeze({
-    width: 1080,
-    height: 1920,
+    sizes: FULL_HD_SIZES,
     maxDuration: 89,
     maxClipBytes: 60_000_000,
     uploadTimeoutMs: 20 * 60 * 1000,
   }),
-  // A photo turned into a 5-second 1080p video on the phone.
-  photo5: Object.freeze({ width: 1080, height: 1920, maxDuration: 5, maxClipBytes: MAX_CLIP_BYTES }),
+  // A photo turned into a 5-second full-HD video on the phone.
+  photo5: Object.freeze({ sizes: FULL_HD_SIZES, maxDuration: 5, maxClipBytes: MAX_CLIP_BYTES }),
 });
 
 function formatMegabytes(bytes) {
@@ -130,8 +140,10 @@ function validateMobileProbe(metadata, manifestClip, profile) {
 
   const video = videos[0];
   const frameRate = parseFrameRate(video.avg_frame_rate || video.r_frame_rate);
-  if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p' ||
-      Number(video.width) !== profile.width || Number(video.height) !== profile.height ||
+  const sizeMatches = profile.sizes.some(
+    (size) => Number(video.width) === size.width && Number(video.height) === size.height,
+  );
+  if (video.codec_name !== 'h264' || video.pix_fmt !== 'yuv420p' || !sizeMatches ||
       !Number.isFinite(frameRate) || frameRate <= 0 || frameRate > 30.1) {
     throw new MobileUploadError(422, `Clip ${manifestClip.order} does not match the selected H.264 profile.`);
   }

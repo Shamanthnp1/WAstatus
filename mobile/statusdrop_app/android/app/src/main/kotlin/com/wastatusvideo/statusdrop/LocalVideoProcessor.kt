@@ -161,7 +161,7 @@ class LocalVideoProcessor(
                     },
                 )
 
-                // A photo is first drawn onto the 1080x1920 canvas, then
+                // A photo is first drawn onto the 1152x1920 canvas, then
                 // FFmpeg turns that still frame into a short video.
                 val frame = if (profile.isPhoto) renderPhotoFrame(plan, profile, outputDir) else null
                 val acceptedAttempt = try {
@@ -333,8 +333,10 @@ class LocalVideoProcessor(
 
     /**
      * Decodes a photo (JPEG, PNG, WebP, HEIC; EXIF rotation applied) and draws
-     * it centred on a black canvas the size of the profile, scaled to fit like
-     * the video path's scale+pad. Saved as lossless PNG for FFmpeg.
+     * it centred on a black canvas the size of the profile. Like the video
+     * path's scale+pad+crop, it is fitted into the 9:16 box (fitHeight) and
+     * whatever sticks out above and below the canvas is cut off. Saved as
+     * lossless PNG for FFmpeg.
      */
     private fun renderPhotoFrame(plan: ClipPlan, profile: EncodingProfile, dir: File): File {
         val photoNumber = plan.sourceIndex + 1
@@ -343,10 +345,10 @@ class LocalVideoProcessor(
                 val width = info.size.width
                 val height = info.size.height
                 require(width > 0 && height > 0) { "Photo $photoNumber is empty." }
-                val scale = min(profile.width.toDouble() / width, profile.height.toDouble() / height)
+                val scale = min(profile.width.toDouble() / width, profile.fitHeight.toDouble() / height)
                 decoder.setTargetSize(
                     (width * scale).toInt().coerceIn(1, profile.width),
-                    (height * scale).toInt().coerceIn(1, profile.height),
+                    (height * scale).toInt().coerceIn(1, profile.fitHeight),
                 )
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
@@ -454,7 +456,7 @@ class LocalVideoProcessor(
 
             val outcome = runFfmpegAttempt(
                 command = if (frame != null) {
-                    buildPhotoCommand(frame, output, plan, attempt)
+                    buildPhotoCommand(frame, output, plan, profile, attempt)
                 } else {
                     buildCommand(plan, output, profile, attempt)
                 },
@@ -556,8 +558,11 @@ class LocalVideoProcessor(
         profile: EncodingProfile,
         attempt: RetryAttempt,
     ): String {
-        val filter = "scale=w=${profile.width}:h=${profile.height}:force_original_aspect_ratio=decrease," +
-            "pad=${profile.width}:${profile.height}:(ow-iw)/2:(oh-ih)/2," +
+        // Fit into the 9:16 box, pad, then crop the box to the output height
+        // (a no-op when the profile is itself 9:16).
+        val filter = "scale=w=${profile.width}:h=${profile.fitHeight}:force_original_aspect_ratio=decrease," +
+            "pad=${profile.width}:${profile.fitHeight}:(ow-iw)/2:(oh-ih)/2," +
+            "crop=${profile.width}:${profile.height}," +
             "scale=trunc(iw/2)*2:trunc(ih/2)*2"
         return listOf(
             "-y",
@@ -585,7 +590,7 @@ class LocalVideoProcessor(
             "-bufsize", "${attempt.bufferKbps}k",
             "-g", "250",
             "-profile:v", "high",
-            "-level:v", "4.0",
+            "-level:v", profile.level,
             "-x264-params", "sei=0",
             "-r", "29.97",
             "-c:a", "aac",
@@ -612,6 +617,7 @@ class LocalVideoProcessor(
         frame: File,
         output: File,
         plan: ClipPlan,
+        profile: EncodingProfile,
         attempt: RetryAttempt,
     ): String = listOf(
         "-y",
@@ -640,7 +646,7 @@ class LocalVideoProcessor(
         "-bufsize", "${attempt.bufferKbps}k",
         "-g", "250",
         "-profile:v", "high",
-        "-level:v", "4.0",
+        "-level:v", profile.level,
         "-x264-params", "sei=0",
         "-r", "29.97",
         "-c:a", "aac",
@@ -811,15 +817,31 @@ class LocalVideoProcessor(
         val bufferKbps: Int,
         val maxClipBytes: Long = 15_800_000L,
         val isPhoto: Boolean = false,
+        val level: String = "4.0",
     ) {
+        /**
+         * Height of the 9:16 box the picture is fitted into before it is
+         * cropped to [height]. For 1152x1920 that box is 1152x2048, so a 9:16
+         * source fills the width and loses 64 px at the top and bottom.
+         */
+        val fitHeight: Int get() = maxOf(height, (width * 16 / 9 + 1) / 2 * 2)
+
         companion object {
+            // Full HD is 1152x1920, not 1080x1920: WhatsApp on some phones
+            // re-encodes 1080-wide clips to 720p when they are forwarded to
+            // Status, and leaves 1152-wide ones alone. 1152x1920 is 8,640
+            // macroblocks, over level 4.0's 8,192, so it needs level 4.2.
             private val profiles = listOf(
-                EncodingProfile("hd29", 1080, 1920, 29, 23, 3800, 5700),
+                EncodingProfile("hd29", 1152, 1920, 29, 23, 3800, 5700, level = "4.2"),
                 // No splitting up to WhatsApp's 90-second Status limit, at the
                 // hd29 bitrate: up to about 44 MB per clip.
-                EncodingProfile("hd90", 1080, 1920, 89, 23, 3800, 5700, maxClipBytes = 60_000_000L),
+                EncodingProfile(
+                    "hd90", 1152, 1920, 89, 23, 3800, 5700,
+                    maxClipBytes = 60_000_000L,
+                    level = "4.2",
+                ),
                 EncodingProfile("long59", 720, 1280, 59, 24, 2200, 3300),
-                EncodingProfile("photo5", 1080, 1920, 5, 18, 3800, 5700, isPhoto = true),
+                EncodingProfile("photo5", 1152, 1920, 5, 18, 3800, 5700, isPhoto = true, level = "4.2"),
             )
 
             fun fromId(id: String?): EncodingProfile? = profiles.firstOrNull { it.id == id }
