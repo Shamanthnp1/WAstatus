@@ -1161,7 +1161,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       if (!_photoJob) ...[
                                         const SizedBox(height: 8),
                                         Text(
-                                          'For best quality, use videos of at least 16 MB.',
+                                          'Up to 500 MB in total. For best quality, use videos of at least 16 MB.',
                                           style: Theme.of(context)
                                               .textTheme
                                               .bodySmall
