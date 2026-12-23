@@ -42,6 +42,26 @@ const PROFILES = Object.freeze({
   photo5: Object.freeze({ sizes: FULL_HD_SIZES, maxDuration: 5, maxClipBytes: MAX_CLIP_BYTES }),
 });
 
+// Oldest app version that makes clips WhatsApp keeps sharp on Status. Apps
+// from 1.1.2 send X-StatusDrop-Version; older ones send nothing.
+const CURRENT_APP_VERSION = '1.1.2';
+
+function versionParts(value) {
+  const match = /^(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/.exec(String(value || '').trim());
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/** True when the X-StatusDrop-Version header is missing or below [minimum]. */
+function isOutdatedAppVersion(header, minimum = CURRENT_APP_VERSION) {
+  const have = versionParts(header);
+  const need = versionParts(minimum);
+  if (!have || !need) return true;
+  for (let i = 0; i < 3; i++) {
+    if (have[i] !== need[i]) return have[i] < need[i];
+  }
+  return false;
+}
+
 function formatMegabytes(bytes) {
   return `${(bytes / 1_000_000).toFixed(1).replace(/\.0$/, '')} MB`;
 }
@@ -491,7 +511,10 @@ function registerMobileUploadRoutes(app, {
         url: slot.url,
         sizeBytes: slot.manifest.sizeBytes,
       }));
-      const delivery = await createDeliverySession(files, '');
+      const appVersion = req.get('x-statusdrop-version');
+      const appOutdated = isOutdatedAppVersion(appVersion);
+      logger.log(`Mobile delivery: ${files.length} clip(s) from app ${appOutdated ? `${appVersion || 'before 1.1.2'} (outdated)` : appVersion}`);
+      const delivery = await createDeliverySession(files, '', null, [], { appOutdated });
       const result = {
         success: true,
         activationCode: delivery.activationCode,
@@ -513,7 +536,9 @@ function registerMobileUploadRoutes(app, {
 }
 
 module.exports = {
+  CURRENT_APP_VERSION,
   DELIVERY_UNAVAILABLE_MESSAGE,
+  isOutdatedAppVersion,
   MAX_MOBILE_CLIPS,
   MAX_CLIP_BYTES,
   MAX_TOTAL_BYTES,

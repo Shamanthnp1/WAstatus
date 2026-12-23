@@ -1226,7 +1226,7 @@ const INBOUND_CODE_TEMPLATES = [
 ];
 function buildInboundText(code) { return pick(INBOUND_CODE_TEMPLATES)(code); }
 
-function createDeliverySession(files, caption = '', preferredCode = null, assetKeys = []) {
+function createDeliverySession(files, caption = '', preferredCode = null, assetKeys = [], { appOutdated = false } = {}) {
   if (!Array.isArray(files) || files.length === 0) {
     throw new Error('Cannot create an empty delivery session.');
   }
@@ -1256,6 +1256,8 @@ function createDeliverySession(files, caption = '', preferredCode = null, assetK
     deliveryWatchdog: null,
     deliveryTimedOut: false,
     caption: String(caption || '').trim(),
+    // Made by an app older than 1.1.2: the reply asks the user to update.
+    appOutdated: Boolean(appOutdated),
     // The line whose number the code's WhatsApp link opens. Delivery itself is
     // done by whichever line receives the code, so a code sent to the other
     // number still works.
@@ -1299,7 +1301,13 @@ const HD_STEPS =
 const MAX_PROMO_LINE =
   '⭐ *Download StatusDrop MAX for uninterrupted access* — get it from our Discord: https://discord.gg/aT4TNMQEK8';
 
-function buildVerifiedMessage(count) {
+// Only for codes made by an app older than 1.1.2 (it sends no version header).
+// Those apps make 1080x1920 clips, which WhatsApp on some phones turns into
+// 720p on Status; 1.1.2 makes clips it keeps sharp.
+const UPDATE_APP_LINE =
+  '🆕 *Video blurry on Status?* Update StatusDrop on Google Play, then make the video again in the app: https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop';
+
+function buildVerifiedMessage(count, { appOutdated = false } = {}) {
   const multi = count > 1;
   const openers = [
     '✓ Code verified!',
@@ -1317,6 +1325,7 @@ function buildVerifiedMessage(count) {
     pick(openers) + '\n\n' +
     `Sending ${count} video${multi ? 's' : ''} now...\n\n` +
     (multi ? `📱 Your video was split into ${count} parts for WhatsApp Status!\n\n` : '') +
+    (appOutdated ? UPDATE_APP_LINE + '\n\n' : '') +
     MAX_PROMO_LINE + '\n\n' +
     HD_STEPS + '\n\n' +
     pick(closers)
@@ -1477,12 +1486,13 @@ async function sendCloudText(line, to, message) {
 // verified note and posting steps ride on the first clip's caption instead of
 // a separate text (captions are limited to 1,024 characters).
 const CLOUD_CAPTION_MAX = 1024;
-function buildCloudCaption(index, total, userCaption = '') {
+function buildCloudCaption(index, total, userCaption = '', { appOutdated = false } = {}) {
   const parts = [];
   if (index === 0) {
     parts.push(total > 1
       ? `✅ Code verified! Part 1 of ${total}, the other parts follow. Your video was split for WhatsApp Status.`
       : '✅ Code verified! Here is your HD video.');
+    if (appOutdated) parts.push(UPDATE_APP_LINE);
     parts.push(MAX_PROMO_LINE);
     parts.push('📱 *Post in full HD:* tap ⬇ to save it, send it to *Message yourself* via 📎 → Gallery, then forward that new copy to *My Status*. Don\'t edit or trim it.');
     if (userCaption) parts.push(userCaption);
@@ -1747,7 +1757,7 @@ async function handleIncomingMessage(line, from, text) {
   // it on the first clip's caption instead, which halves its message bill.
   if (line.kind !== 'cloud') {
     try {
-      await sendWhatsAppMessage(line, from, buildVerifiedMessage(session.files.length));
+      await sendWhatsAppMessage(line, from, buildVerifiedMessage(session.files.length, { appOutdated: session.appOutdated }));
     } catch (err) {
       console.error('Failed code verified message:', err.message);
     }
@@ -1764,7 +1774,7 @@ async function handleIncomingMessage(line, from, text) {
       // Build caption: user caption on FIRST part only, nothing on subsequent parts
       let videoCaption = '';
       if (line.kind === 'cloud') {
-        videoCaption = buildCloudCaption(i, session.files.length, session.caption);
+        videoCaption = buildCloudCaption(i, session.files.length, session.caption, { appOutdated: session.appOutdated });
       } else if (i === 0 && session.caption) {
         // First video/part — use user's caption
         videoCaption = session.caption;
