@@ -339,6 +339,11 @@ function registerMobileUploadRoutes(app, {
   // of that many clips. Defaults to always-available so callers that don't
   // pass it keep working.
   isDeliveryAvailable = () => true,
+  // (purchaseToken) => Promise<passKey|null>: the X-StatusDrop-Pass header,
+  // confirmed with Google Play. Without a pass a code is a free code.
+  resolvePass = async () => null,
+  // (passKey) => the pass status for the app, or null.
+  passStatus = () => null,
   logger = console,
 }) {
   const store = new MobileUploadStore({ deleteFromR2, logger });
@@ -513,14 +518,17 @@ function registerMobileUploadRoutes(app, {
       }));
       const appVersion = req.get('x-statusdrop-version');
       const appOutdated = isOutdatedAppVersion(appVersion);
-      logger.log(`Mobile delivery: ${files.length} clip(s) from app ${appOutdated ? `${appVersion || 'before 1.1.2'} (outdated)` : appVersion}`);
-      const delivery = await createDeliverySession(files, '', null, [], { appOutdated });
+      const passKey = await resolvePass(req.get('x-statusdrop-pass'));
+      logger.log(`Mobile delivery: ${files.length} clip(s) from app ${appOutdated ? `${appVersion || 'before 1.1.2'} (outdated)` : appVersion}${passKey ? ' with a pass' : ''}`);
+      const delivery = await createDeliverySession(files, '', null, [], { appOutdated, passKey });
+      const pass = passKey ? passStatus(passKey) : null;
       const result = {
         success: true,
         activationCode: delivery.activationCode,
         whatsAppUrl: delivery.waLink,
         fileCount: delivery.fileCount,
         expiresAt: delivery.expiresAt,
+        ...(pass ? { pass: { active: pass.active, leftToday: pass.leftToday, dailyLimit: pass.dailyLimit, expiresAt: pass.expiresAt } } : {}),
       };
       store.markFinalized(session, result);
       return res.json(result);

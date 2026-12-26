@@ -12,7 +12,9 @@ import '../models/self_host.dart';
 import '../models/video_source.dart';
 import '../services/mobile_api.dart';
 import '../services/native_video_service.dart';
+import '../services/pass_service.dart';
 import '../services/self_host_bridge.dart';
+import '../widgets/pass_sheet.dart';
 import '../widgets/tutorial_guide.dart';
 import 'self_host_screen.dart';
 
@@ -22,11 +24,15 @@ class HomeScreen extends StatefulWidget {
     this.videoService,
     this.mobileApi,
     this.selfHostBridge,
+    this.passService,
   });
 
   final NativeVideoService? videoService;
   final MobileApi? mobileApi;
   final SelfHostBridge? selfHostBridge;
+
+  /// The 1-month pass (Google Play build only).
+  final PassService? passService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -68,6 +74,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final bool _ownsMobileApi;
   late final SelfHostBridge _selfHost;
   late final bool _ownsSelfHost;
+  late final PassService _pass;
+  late final bool _ownsPass;
+
+  /// The pass applies to codes from the StatusDrop number (Play build).
+  bool get _passShown => !Edition.current.hasSelfHost;
   StreamSubscription<NativeVideoEvent>? _eventSubscription;
   StreamSubscription<SelfHostEvent>? _selfHostSubscription;
   Timer? _countdownTimer;
@@ -152,6 +163,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _mobileApi = widget.mobileApi ?? MobileApi();
     _ownsSelfHost = widget.selfHostBridge == null;
     _selfHost = widget.selfHostBridge ?? SelfHostBridge();
+    _ownsPass = widget.passService == null;
+    _pass = widget.passService ?? PassService(api: _mobileApi);
+    if (_passShown) unawaited(_pass.start());
     _eventSubscription = _videoService.events.listen(
       _handleNativeEvent,
       onError: (Object error) {
@@ -178,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _keepWarmTimer?.cancel();
     _eventSubscription?.cancel();
     _selfHostSubscription?.cancel();
+    if (_ownsPass) _pass.dispose();
     if (_ownsMobileApi) _mobileApi.close();
     if (_ownsSelfHost) _selfHost.dispose();
     super.dispose();
@@ -769,6 +784,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final result = await _mobileApi.uploadAndFinalize(
         clips: _processedClips,
         profile: _profile,
+        passToken: _passShown ? _pass.passToken : null,
         onProgress: (value, message) {
           if (!mounted) return;
           setState(() {
@@ -784,13 +800,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         // cache that survived an interrupted best-effort cleanup.
       }
       if (!mounted) return;
+      _pass.noteUsage(result.pass);
+      final passNote = result.pass == null
+          ? ''
+          : ' Pass: ${result.pass!.leftToday} of ${result.pass!.dailyLimit} codes left today.';
       setState(() {
         _isUploading = false;
         _uploadProgress = 1;
         _processedClips = const [];
         _delivery = result;
         _statusMessage =
-            'Activation code ready. Open WhatsApp before it expires.';
+            'Activation code ready. Open WhatsApp before it expires.$passNote';
       });
       _startActivationCountdown();
     } catch (error) {
@@ -1011,9 +1031,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   unawaited(_showAbout());
                 case _AppMenuAction.rate:
                   unawaited(_openPlayListing());
+                case _AppMenuAction.pass:
+                  unawaited(showPassSheet(context, _pass));
               }
             },
             itemBuilder: (context) => [
+              // The bot's limit message says: tap ⋮ → Get the pass.
+              if (_passShown)
+                PopupMenuItem(
+                  value: _AppMenuAction.pass,
+                  child: Text(_pass.active ? 'Your pass' : 'Get the pass'),
+                ),
               PopupMenuItem(
                 value: _AppMenuAction.delivery,
                 enabled: _delivery == null,
@@ -1055,6 +1083,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 14),
                     _PrivacyNote(selfHost: _selfHostMode),
+                    if (_passShown) ...[
+                      const SizedBox(height: 14),
+                      PassCard(
+                        service: _pass,
+                        onOpen: () => showPassSheet(context, _pass),
+                      ),
+                    ],
                     // One-time WhatsApp setup. Hidden while a delivery panel
                     // shows, so the code or result stays near the top.
                     if (_delivery == null && _selfHostOutcome == null) ...[
@@ -2591,7 +2626,7 @@ class _SaveThenShareNote extends StatelessWidget {
   }
 }
 
-enum _AppMenuAction { delivery, rate, about }
+enum _AppMenuAction { pass, delivery, rate, about }
 
 class _AboutSheet extends StatelessWidget {
   const _AboutSheet({required this.onOpenLink});

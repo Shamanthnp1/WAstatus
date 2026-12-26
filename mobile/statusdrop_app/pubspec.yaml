@@ -1,7 +1,7 @@
 name: statusdrop
 description: "StatusDrop Android beta: private on-device WhatsApp Status video compression."
 publish_to: 'none'
-version: 1.1.2+10
+version: 1.2.0+11
 
 environment:
   sdk: ^3.10.0
@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  in_app_purchase: ^3.3.1
+  in_app_purchase_android: ^0.5.0
   in_app_update: ^4.2.5
   qr_flutter: ^4.1.0
 

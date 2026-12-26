@@ -69,6 +69,9 @@ const {
   summarizeServiceUsage,
 } = require('./src/server/cloudApi');
 const { CloudBudget, parseBudgetConfig, callingCode } = require('./src/server/cloudBudget');
+const { CodeQuota, parseQuotaConfig } = require('./src/server/codeQuota');
+const { createPlayBilling, parseServiceAccount } = require('./src/server/playBilling');
+const { createPassResolver, registerPassRoutes } = require('./src/server/passRoutes');
 const { acquireLease } = require('./src/server/waLease');
 require('dotenv').config();
 
@@ -759,6 +762,34 @@ const CLOUD_BUDGET = CLOUD_LINE ? new CloudBudget({
   hashKey: CLOUD_CONFIG.appSecret,
 }) : null;
 
+// Codes per WhatsApp number per day: FREE_DAILY_CODES free (off until the
+// Play app sells the pass), or PASS_DAILY_CODES with a pass. See
+// src/server/codeQuota.js. Counted on every line, Cloud API and Baileys.
+const QUOTA_HASH_KEY = process.env.QUOTA_HASH_KEY || process.env.META_APP_SECRET || '';
+const CODE_QUOTA = QUOTA_HASH_KEY ? new CodeQuota({
+  file: process.env.CODE_QUOTA_FILE
+    || path.join(path.dirname(path.resolve(WA_LINES[0].authDir)), '.statusdrop-code-quota.json'),
+  hashKey: QUOTA_HASH_KEY,
+  ...parseQuotaConfig(process.env),
+}) : null;
+if (!CODE_QUOTA) console.warn('[quota] No QUOTA_HASH_KEY or META_APP_SECRET: codes are not limited and the pass is off.');
+
+// Google Play check for the pass (PLAY_SERVICE_ACCOUNT_JSON).
+let PLAY_BILLING = null;
+try {
+  const serviceAccount = parseServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_JSON);
+  if (serviceAccount) {
+    PLAY_BILLING = createPlayBilling({
+      serviceAccount,
+      packageName: process.env.PLAY_PACKAGE_NAME || undefined,
+    });
+  }
+} catch (err) {
+  console.error(`!!! [pass] PLAY_SERVICE_ACCOUNT_JSON is unusable: ${err.message}`);
+}
+const PASS_RESOLVER = createPassResolver({ billing: PLAY_BILLING, quota: CODE_QUOTA });
+console.log(`[quota] Free codes: ${CODE_QUOTA?.enabled ? `${CODE_QUOTA.freeDailyCodes} a day per WhatsApp number` : 'not limited'}; pass: ${PLAY_BILLING && CODE_QUOTA ? `${CODE_QUOTA.passDailyCodes} a day on up to ${CODE_QUOTA.passNumbers} numbers` : 'off (no PLAY_SERVICE_ACCOUNT_JSON)'}.`);
+
 // Every line that can take a delivery: the Cloud API line, then the Baileys
 // lines that still run. Baileys-only work (connecting, the lease, shutdown)
 // keeps using WA_LINES.
@@ -1226,7 +1257,7 @@ const INBOUND_CODE_TEMPLATES = [
 ];
 function buildInboundText(code) { return pick(INBOUND_CODE_TEMPLATES)(code); }
 
-function createDeliverySession(files, caption = '', preferredCode = null, assetKeys = [], { appOutdated = false } = {}) {
+function createDeliverySession(files, caption = '', preferredCode = null, assetKeys = [], { appOutdated = false, passKey = null } = {}) {
   if (!Array.isArray(files) || files.length === 0) {
     throw new Error('Cannot create an empty delivery session.');
   }
@@ -1258,6 +1289,10 @@ function createDeliverySession(files, caption = '', preferredCode = null, assetK
     caption: String(caption || '').trim(),
     // Made by an app older than 1.1.2: the reply asks the user to update.
     appOutdated: Boolean(appOutdated),
+    // Made with a confirmed pass (its key, never the purchase token), and how
+    // the code was counted once redeemed ('pass' | 'free' | 'unlimited').
+    passKey: passKey || null,
+    quota: null,
     // The line whose number the code's WhatsApp link opens. Delivery itself is
     // done by whichever line receives the code, so a code sent to the other
     // number still works.
@@ -1380,6 +1415,48 @@ async function rejectUserLimitedCloudDelivery(line, from, code) {
   } catch (err) {
     console.error('Failed daily-limit notice:', err.message);
   }
+}
+
+const PLAY_LISTING_URL = 'https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop';
+
+// Sent once a day to a number over its code limit (CODE_QUOTA).
+function buildQuotaLimitReply(verdict) {
+  if (verdict.reason === 'pass-limit') {
+    return (
+      `⏳ You've used all ${verdict.limit} codes of your pass for today. ` +
+      'They reset at midnight India time (18:30 UTC). Please try again tomorrow.'
+    );
+  }
+  return (
+    `⏳ You've used your ${verdict.limit} free code${verdict.limit === 1 ? '' : 's'} for today. ` +
+    'They reset at midnight India time (18:30 UTC).\n\n' +
+    `⭐ Need more? Get the *1-month pass* in the StatusDrop app (tap ⋮ → *Get the pass*): ${CODE_QUOTA.passDailyCodes} codes a day, and split parts count as one code.\n` +
+    `Don't see it? Update StatusDrop on Google Play: ${PLAY_LISTING_URL}`
+  );
+}
+
+// Like the Cloud per-number limit: the code is spent and its clips deleted,
+// then one notice a day. Expiring first frees the Cloud API messages this
+// code had reserved, so the notice always fits in the budget.
+async function rejectQuotaLimitedDelivery(line, from, code, verdict) {
+  recentlySentCodes.add(code);
+  setTimeout(() => recentlySentCodes.delete(code), 600000).unref?.();
+  await expireDeliverySession(code, verdict.reason, true);
+  const notify = CODE_QUOTA.markNotified(from);
+  console.log(`${lineTag(line)} Code ${code}: +${callingCode(from)} sender ${senderLogId(from)} is over the ${verdict.reason} of ${verdict.limit}${notify ? ', sending the notice' : ' (already told today)'}`);
+  if (!notify) return;
+  try {
+    await sendWhatsAppMessage(line, from, buildQuotaLimitReply(verdict));
+  } catch (err) {
+    console.error('Failed code-limit notice:', err.message);
+  }
+}
+
+// A code that was counted but not delivered gets its count back.
+function refundQuota(session, from) {
+  if (!CODE_QUOTA || !session.quota) return;
+  CODE_QUOTA.refund({ number: from, passKey: session.passKey, kind: session.quota });
+  session.quota = null;
 }
 
 function isOversizedForCloud(session) {
@@ -1711,7 +1788,8 @@ async function handleIncomingMessage(line, from, text) {
 
   // Cloud API line: each WhatsApp number gets a few deliveries a day, so a
   // handful of heavy users can't use up everyone's share of the free messages.
-  if (line.kind === 'cloud' && !CLOUD_BUDGET.userCanDeliver(from)) {
+  // Replaced by the free/pass code limits once they are on (FREE_DAILY_CODES).
+  if (line.kind === 'cloud' && !CODE_QUOTA?.enabled && !CLOUD_BUDGET.userCanDeliver(from)) {
     await rejectUserLimitedCloudDelivery(line, from, code);
     return;
   }
@@ -1728,6 +1806,21 @@ async function handleIncomingMessage(line, from, text) {
     if (!room) {
       console.warn(`${lineTag(line)} Not delivering ${code}: ${CLOUD_BUDGET.pausedReason(cloudReservedMessages()) || 'message budget full'} (${CLOUD_BUDGET.summary()})`);
       return;
+    }
+  }
+
+  // Free codes per WhatsApp number, or the pass the code was made with. A
+  // retry of a code that already counted doesn't count again.
+  if (CODE_QUOTA && !session.quota) {
+    const verdict = CODE_QUOTA.admit({ number: from, passKey: session.passKey });
+    if (!verdict.ok) {
+      await rejectQuotaLimitedDelivery(line, from, code, verdict);
+      return;
+    }
+    session.quota = verdict.kind;
+    if (verdict.kind === 'pass') {
+      const pass = CODE_QUOTA.passStatus(session.passKey);
+      console.log(`Code ${code}: pass code, ${pass.usedToday}/${pass.dailyLimit} today`);
     }
   }
 
@@ -1800,6 +1893,7 @@ async function handleIncomingMessage(line, from, text) {
   } catch (err) {
     if (session.deliveryTimedOut) {
       console.error(`Delivery watchdog stopped ${code}:`, err.message);
+      refundQuota(session, from);
       await expireDeliverySession(code, 'delivery-watchdog', true);
       return;
     }
@@ -1807,6 +1901,8 @@ async function handleIncomingMessage(line, from, text) {
       console.warn(`Delivery owner for ${code} changed; stale failure will not restore it.`);
       return;
     }
+    // Not delivered: the code doesn't count. A retry counts it again.
+    refundQuota(session, from);
     // A clip over the Cloud API limit will never go through: no retry.
     if (err.oversized && line.kind === 'cloud') {
       await rejectOversizedCloudDelivery(line, from, code);
@@ -2524,6 +2620,18 @@ const mobileUploadStore = registerMobileUploadRoutes(app, {
   probeClip: probeMobileClip,
   createDeliverySession,
   isDeliveryAvailable: isWhatsAppDeliveryAvailable,
+  resolvePass: PASS_RESOLVER.resolve,
+  passStatus: (key) => CODE_QUOTA?.passStatus(key) || null,
+  logger: console,
+});
+
+// The 1-month pass (Google Play prepaid plan): the app reports a purchase,
+// the server confirms it with Google.
+registerPassRoutes(app, {
+  limiter,
+  billing: PLAY_BILLING,
+  quota: CODE_QUOTA,
+  resolver: PASS_RESOLVER,
   logger: console,
 });
 
@@ -2603,7 +2711,8 @@ Local: http://localhost:${PORT}
       checkCloudLine().catch((err) => console.error('Cloud API check failed:', err.message));
     }, CLOUD_CHECK_INTERVAL_MS).unref();
     if (process.env.WHATSAPP_CLOUD_WABA_ID) CLOUD_BUDGET.setWabaId(process.env.WHATSAPP_CLOUD_WABA_ID);
-    console.log(`${lineTag(CLOUD_LINE)} Message budget: ${CLOUD_BUDGET.summary()} (timezone ${CLOUD_BUDGET.timeZone}), per number ${CLOUD_BUDGET.userDailyLimit || 'unlimited'} deliveries a day. Countries this month: ${CLOUD_BUDGET.countrySummary()}`);
+    const perNumber = CODE_QUOTA?.enabled ? 'replaced by the code limits' : `${CLOUD_BUDGET.userDailyLimit || 'unlimited'} deliveries a day`;
+    console.log(`${lineTag(CLOUD_LINE)} Message budget: ${CLOUD_BUDGET.summary()} (timezone ${CLOUD_BUDGET.timeZone}), per number ${perNumber}. Countries this month: ${CLOUD_BUDGET.countrySummary()}`);
     syncCloudUsageFromMeta().catch(() => {});
     setInterval(() => {
       syncCloudUsageFromMeta().catch(() => {});
@@ -2682,6 +2791,7 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   CLOUD_BUDGET?.flush();
+  CODE_QUOTA?.flush();
   console.log(`${signal} received: closing WhatsApp lines so another container can take over cleanly.`);
   for (const line of WA_LINES) {
     line.stopped = line.stopped || 'the server is shutting down';

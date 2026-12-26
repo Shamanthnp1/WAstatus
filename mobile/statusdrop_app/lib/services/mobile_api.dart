@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../edition.dart';
+import '../models/pass_status.dart';
 import '../models/processed_clip.dart';
 import '../models/quality_profile.dart';
 
@@ -12,12 +13,16 @@ class DeliveryResult {
     required this.whatsAppUrl,
     required this.fileCount,
     required this.expiresAt,
+    this.pass,
   });
 
   final String activationCode;
   final Uri whatsAppUrl;
   final int fileCount;
   final DateTime expiresAt;
+
+  /// Set when the code was made with an active pass.
+  final PassStatus? pass;
 }
 
 class MobileApiException implements Exception {
@@ -55,10 +60,26 @@ class MobileApi {
   final HttpClient _client;
   final String baseUri;
 
+  /// Asks the server to check a Google Play pass purchase with Google.
+  Future<PassStatus> checkPass(String purchaseToken) async {
+    final body = await _retry<Map<String, Object?>>(
+      () => _requestJson(
+        'POST',
+        _endpoint('/api/mobile/pass'),
+        body: {'purchaseToken': purchaseToken},
+      ),
+      attempts: 2,
+    );
+    return PassStatus.fromJson(body);
+  }
+
+  /// [passToken]: the Google Play purchase token of the user's pass, if any.
+  /// The server checks it with Google; without one the code is a free code.
   Future<DeliveryResult> uploadAndFinalize({
     required List<ProcessedClip> clips,
     required QualityProfile profile,
     required void Function(double value, String message) onProgress,
+    String? passToken,
   }) async {
     final orderedClips = await _validateLocalClips(clips, profile);
     final totalBytes = orderedClips.fold<int>(
@@ -193,9 +214,14 @@ class MobileApi {
         ),
         bearerToken: uploadToken,
         body: const <String, Object?>{},
+        headers: {
+          if (passToken != null && passToken.isNotEmpty)
+            'X-StatusDrop-Pass': passToken,
+        },
       ),
       attempts: 3,
     );
+    final passBody = finalizeBody['pass'];
 
     final activationCode = _requiredString(finalizeBody, 'activationCode');
     final whatsAppUrl = Uri.tryParse(
@@ -222,6 +248,9 @@ class MobileApi {
       whatsAppUrl: whatsAppUrl,
       fileCount: fileCount!,
       expiresAt: expiresAt.toUtc(),
+      pass: passBody is Map
+          ? PassStatus.fromJson(Map<String, Object?>.from(passBody))
+          : null,
     );
   }
 
@@ -340,6 +369,7 @@ class MobileApi {
     Map<String, Object?>? body,
     String? bearerToken,
     Set<int>? expectedStatuses,
+    Map<String, String> headers = const {},
   }) async {
     HttpClientRequest? request;
     try {
@@ -347,6 +377,7 @@ class MobileApi {
           .openUrl(method, uri)
           .timeout(const Duration(seconds: 30));
       _setAppHeaders(request);
+      headers.forEach(request.headers.set);
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (bearerToken != null) {
