@@ -39,6 +39,9 @@ class LocalVideoProcessor(
         // 10 minutes of selected video; the half second covers container rounding.
         private const val MAX_TOTAL_VIDEO_SECONDS = 600.5
         private const val MAX_OUTPUT_CLIPS = 24
+// A photo with music lasts as long as the chosen part of the song.
+private const val PHOTO_MIN_SECONDS = 1.0
+private const val PHOTO_MAX_SECONDS = 29.0
         private const val MAX_ATTEMPTS = 3
         private const val WAKE_LOCK_WINDOW_MS = 30L * 60L * 1000L
     }
@@ -322,13 +325,33 @@ class LocalVideoProcessor(
             require(totalBytes <= MAX_TOTAL_BYTES) {
                 "Selected photos exceed the 500 MB limit."
             }
+            val music = parsePhotoMusic(map["music"], index + 1, selectedRoot)
             SourceVideo(
                 file = file,
                 name = (map["name"] as? String)?.takeIf { it.isNotBlank() }
                     ?: "photo_${index + 1}.jpg",
-                durationSeconds = profile.clipSeconds.toDouble(),
+                durationSeconds = music?.lengthSeconds ?: profile.clipSeconds.toDouble(),
+                music = music,
             )
         }
+    }
+
+    /** The part of a song chosen in the music editor, checked again here. */
+    private fun parsePhotoMusic(raw: Any?, photoNumber: Int, selectedRoot: File): PhotoMusic? {
+        val map = raw as? Map<*, *> ?: return null
+        val path = map["path"] as? String
+            ?: throw IllegalArgumentException("The music of photo $photoNumber is missing.")
+        val file = File(path).canonicalFile
+        require(file.path.startsWith(selectedRoot.path + File.separator) && file.isFile) {
+            "The music of photo $photoNumber is no longer available. Choose it again."
+        }
+        val start = (map["startSeconds"] as? Number)?.toDouble() ?: -1.0
+        val end = (map["endSeconds"] as? Number)?.toDouble() ?: -1.0
+        val length = end - start
+        require(start >= 0.0 && length >= PHOTO_MIN_SECONDS - 0.01 && length <= PHOTO_MAX_SECONDS + 0.01) {
+            "The music of photo $photoNumber must be 1 to ${PHOTO_MAX_SECONDS.toInt()} seconds long."
+        }
+        return PhotoMusic(file = file, startSeconds = start, lengthSeconds = length.coerceIn(PHOTO_MIN_SECONDS, PHOTO_MAX_SECONDS))
     }
 
     /**
@@ -389,13 +412,14 @@ class LocalVideoProcessor(
     ): List<ClipPlan> {
         if (profile.isPhoto) {
             require(sources.isNotEmpty()) { "Choose at least one photo." }
+            // As long as the photo's music, or profile.clipSeconds without it.
             return sources.mapIndexed { index, source ->
                 ClipPlan(
                     source = source,
                     sourceIndex = index,
                     partIndex = 0,
                     startSeconds = 0.0,
-                    durationSeconds = profile.clipSeconds.toDouble(),
+                    durationSeconds = source.durationSeconds,
                 )
             }
         }
@@ -622,20 +646,57 @@ class LocalVideoProcessor(
         plan: ClipPlan,
         profile: EncodingProfile,
         attempt: RetryAttempt,
-    ): String = listOf(
-        "-y",
-        "-hide_banner",
-        "-loglevel", "warning",
-        "-loop", "1",
-        "-framerate", "29.97",
-        "-t", decimal(plan.durationSeconds),
-        "-i", quote(frame.absolutePath),
-        "-f", "lavfi",
-        "-t", decimal(plan.durationSeconds),
-        "-i", quote("anullsrc=channel_layout=stereo:sample_rate=44100"),
-        "-map", "0:v:0",
-        "-map", "1:a:0",
-        "-vf", quote("scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,setsar=1"),
+    ): String {
+        val length = plan.durationSeconds
+        val music = plan.source.music
+        // The chosen part of the song, with a short fade in and out so it
+        // doesn't start or stop with a click. apad + -t keep the exact length.
+        val audioInput = if (music != null) {
+            listOf(
+                "-ss", decimal(music.startSeconds),
+                "-t", decimal(length),
+                "-i", quote(music.file.absolutePath),
+            )
+        } else {
+            listOf(
+                "-f", "lavfi",
+                "-t", decimal(length),
+                "-i", quote("anullsrc=channel_layout=stereo:sample_rate=44100"),
+            )
+        }
+        val audioFilter = if (music != null) {
+            val fadeOut = min(1.0, length / 4)
+            listOf(
+                "-af",
+                quote(
+                    "afade=t=in:st=0:d=${decimal(min(0.15, length / 4))}," +
+                        "afade=t=out:st=${decimal(length - fadeOut)}:d=${decimal(fadeOut)},apad",
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        return (listOf(
+            "-y",
+            "-hide_banner",
+            "-loglevel", "warning",
+            "-loop", "1",
+            "-framerate", "29.97",
+            "-t", decimal(length),
+            "-i", quote(frame.absolutePath),
+        ) + audioInput + listOf(
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-vf", quote("scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,setsar=1"),
+        ) + audioFilter + photoEncodeOptions(output, profile, attempt, length)).joinToString(" ")
+    }
+
+    private fun photoEncodeOptions(
+        output: File,
+        profile: EncodingProfile,
+        attempt: RetryAttempt,
+        length: Double,
+    ): List<String> = listOf(
         "-c:v", "libx264",
         "-preset", "medium",
         "-tune", "stillimage",
@@ -656,13 +717,13 @@ class LocalVideoProcessor(
         "-ar", "44100",
         "-ac", "2",
         "-b:a", "128k",
-        "-shortest",
+        "-t", decimal(length),
         "-brand", "isom",
         "-movflags", "+faststart",
         "-f", "mp4",
         "-threads", "2",
         quote(output.absolutePath),
-    ).joinToString(" ")
+    )
 
     private fun isConformingOutput(output: File, expectedDurationSeconds: Double): Boolean {
         val metadata = try {
@@ -791,6 +852,14 @@ class LocalVideoProcessor(
         val file: File,
         val name: String,
         val durationSeconds: Double,
+        /** Photos only: music, which also sets the clip's length. */
+        val music: PhotoMusic? = null,
+    )
+
+    private data class PhotoMusic(
+        val file: File,
+        val startSeconds: Double,
+        val lengthSeconds: Double,
     )
 
     private data class ClipPlan(

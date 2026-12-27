@@ -281,7 +281,7 @@ class MobileApi {
           clip.sizeBytes < 1 ||
           clip.sizeBytes > profile.maxClipBytes ||
           clip.durationSeconds <= 0 ||
-          clip.durationSeconds > profile.clipSeconds + 0.75 ||
+          clip.durationSeconds > profile.maxClipSeconds + 0.75 ||
           !RegExp(r'^[0-9a-f]{64}$').hasMatch(clip.sha256)) {
         throw MobileApiException('Processed clip ${index + 1} is invalid.');
       }

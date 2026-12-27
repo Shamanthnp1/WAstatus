@@ -38,8 +38,9 @@ const PROFILES = Object.freeze({
     maxClipBytes: 60_000_000,
     uploadTimeoutMs: 20 * 60 * 1000,
   }),
-  // A photo turned into a 5-second full-HD video on the phone.
-  photo5: Object.freeze({ sizes: FULL_HD_SIZES, maxDuration: 5, maxClipBytes: MAX_CLIP_BYTES }),
+  // A photo turned into a full-HD video on the phone: 5 seconds, or (app
+  // 1.2.0+) as long as the music the user added, up to 29 seconds.
+  photo5: Object.freeze({ sizes: FULL_HD_SIZES, maxDuration: 29, maxClipBytes: MAX_CLIP_BYTES }),
 });
 
 // Oldest app version that makes clips WhatsApp keeps sharp on Status. Apps

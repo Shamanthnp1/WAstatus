@@ -25,6 +25,9 @@ class MainActivity : FlutterActivity() {
         const val MAX_FILES = 3
         const val PICK_VIDEOS_REQUEST = 4107
         const val PICK_PHOTOS_REQUEST = 4109
+        // 4108 is taken by SelfHostChannel.
+        const val PICK_AUDIO_REQUEST = 4110
+        private const val MAX_AUDIO_BYTES = 200L * 1024L * 1024L
         private val PHOTO_MIME_TYPES = arrayOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
         // Small app state (for example, whether the rating prompt was shown).
         private const val APP_PREFS = "app"
@@ -34,6 +37,9 @@ class MainActivity : FlutterActivity() {
     }
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    // Waveforms take a second or two; kept off the picker's executor.
+    private val audioExecutor = Executors.newSingleThreadExecutor()
+    private val previewPlayer = AudioPreviewPlayer()
     // Self-host delivery in the MAX edition; an empty stand-in in global.
     private val selfHostChannel = SelfHostChannel(this)
     private var eventSink: EventChannel.EventSink? = null
@@ -93,8 +99,118 @@ class MainActivity : FlutterActivity() {
             }
             "deleteCachedFile" -> deleteCachedFile(call, result)
             "clearCache" -> clearAppCache(result)
+            "pickAudio" -> pickAudio(result)
+            "audioWaveform" -> audioWaveform(call, result)
+            "audioLoad", "audioPlay", "audioPause", "audioSeek", "audioPosition", "audioRelease" ->
+                handlePreview(call, result)
             else -> result.notImplemented()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pickAudio(result: MethodChannel.Result) {
+        if (pendingPickResult != null) {
+            result.error("PICK_IN_PROGRESS", "The picker is already open.", null)
+            return
+        }
+        pendingPickResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, PICK_AUDIO_REQUEST)
+        } catch (error: Exception) {
+            pendingPickResult = null
+            result.error("PICKER_UNAVAILABLE", "No music picker is available on this device.", null)
+        }
+    }
+
+    private fun copyPickedAudio(uri: Uri): Map<String, Any?> {
+        val originalName = queryDisplayName(uri) ?: "music_${System.currentTimeMillis()}.mp3"
+        val safeName = originalName.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(120).ifBlank { "music.mp3" }
+        val target = File(File(cacheDir, "selected").apply { mkdirs() }, "${UUID.randomUUID()}_$safeName")
+        try {
+            contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "The selected music could not be opened." }
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        require(total <= MAX_AUDIO_BYTES) { "This music file is larger than 200 MB." }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            val seconds = AudioTools.durationSeconds(target)
+            require(seconds >= 1.0) { "\"$originalName\" is not music StatusDrop can play. Try an MP3 or M4A." }
+            require(seconds <= AudioTools.MAX_AUDIO_SECONDS) { "Choose music shorter than 30 minutes." }
+            return mapOf(
+                "path" to target.absolutePath,
+                "name" to originalName,
+                "durationSeconds" to seconds,
+            )
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+    }
+
+    /** A file this app copied into cacheDir/selected, or an error. */
+    private fun selectedFile(path: String?): File {
+        val root = File(cacheDir, "selected").canonicalFile
+        val file = File(requireNotNull(path) { "No file was given." }).canonicalFile
+        require(file.path.startsWith(root.path + File.separator) && file.isFile) {
+            "The music file is no longer available. Choose it again."
+        }
+        return file
+    }
+
+    private fun audioWaveform(call: MethodCall, result: MethodChannel.Result) {
+        val file = try {
+            selectedFile(call.argument<String>("path"))
+        } catch (error: IllegalArgumentException) {
+            result.error("INVALID_AUDIO", error.message, null)
+            return
+        }
+        audioExecutor.execute {
+            try {
+                val levels = AudioTools.waveform(file, File(cacheDir, "work"))
+                runOnUiThread {
+                    result.success(mapOf("levelsPerSecond" to AudioTools.LEVELS_PER_SECOND, "levels" to levels))
+                }
+            } catch (error: Exception) {
+                runOnUiThread { result.error("WAVEFORM_FAILED", error.message ?: "Could not read this music.", null) }
+            }
+        }
+    }
+
+    private fun handlePreview(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "audioLoad" -> previewPlayer.load(selectedFile(call.argument<String>("path")).absolutePath)
+                "audioPlay" -> previewPlayer.play(call.argument<Int>("ms") ?: 0)
+                "audioPause" -> previewPlayer.pause()
+                "audioSeek" -> previewPlayer.seek(call.argument<Int>("ms") ?: 0)
+                "audioPosition" -> {
+                    result.success(previewPlayer.position())
+                    return
+                }
+                "audioRelease" -> previewPlayer.release()
+            }
+            result.success(null)
+        } catch (error: Exception) {
+            result.error("AUDIO_PREVIEW_FAILED", error.message ?: "Could not play this music.", null)
+        }
+    }
+
+    override fun onPause() {
+        previewPlayer.pause()
+        super.onPause()
     }
 
     private fun startProcessing(call: MethodCall, result: MethodChannel.Result) {
@@ -202,6 +318,25 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Uses the Android document picker callback supported by FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_AUDIO_REQUEST) {
+            val result = pendingPickResult
+            pendingPickResult = null
+            val uri = data?.data
+            if (result == null) return
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                result.success(null)
+                return
+            }
+            ioExecutor.execute {
+                try {
+                    val audio = copyPickedAudio(uri)
+                    runOnUiThread { result.success(audio) }
+                } catch (error: Exception) {
+                    runOnUiThread { result.error("PICK_FAILED", error.message ?: "Could not read the selected music.", null) }
+                }
+            }
+            return
+        }
         if (requestCode != PICK_VIDEOS_REQUEST && requestCode != PICK_PHOTOS_REQUEST) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -457,6 +592,8 @@ class MainActivity : FlutterActivity() {
         pendingPickResult = null
         videoProcessor.shutdown()
         selfHostChannel.dispose()
+        previewPlayer.release()
+        audioExecutor.shutdownNow()
         ioExecutor.shutdownNow()
         super.onDestroy()
     }

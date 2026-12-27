@@ -45,12 +45,13 @@ enum QualityProfile {
     bufferKbps: 3300,
   ),
 
-  /// Photos: each becomes a 5-second 1080p video. Chosen automatically when
-  /// the user picks photos; never shown as a quality option.
+  /// Photos: each becomes a 5-second full-HD video, or as long as its music
+  /// (up to 29 seconds). Chosen automatically when the user picks photos;
+  /// never shown as a quality option.
   photo5(
     id: 'photo5',
     label: 'Photo clips',
-    description: 'Each photo becomes a 5-second 1080p video',
+    description: '5 seconds each, or as long as the music (up to 29 s)',
     width: 1152,
     height: 1920,
     clipSeconds: 5,
@@ -87,6 +88,10 @@ enum QualityProfile {
 
   /// Largest finished clip this profile may upload.
   final int maxClipBytes;
+
+  /// Longest clip this profile makes: [clipSeconds], except photos, which
+  /// last as long as their music (up to 29 seconds).
+  int get maxClipSeconds => isPhoto ? 29 : clipSeconds;
   final bool isPhoto;
 
   /// A caution shown under the option, if any.

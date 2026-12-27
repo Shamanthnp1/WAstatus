@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../models/native_video_event.dart';
+import '../models/photo_music.dart';
 import '../models/processed_clip.dart';
 import '../models/quality_profile.dart';
 import '../models/video_source.dart';
@@ -86,4 +87,59 @@ class NativeVideoService {
       _methods.invokeMethod<void>('setAppState', {'json': json});
 
   Future<void> clearCache() => _methods.invokeMethod<void>('clearCache');
+
+  /// Opens the phone's file picker for a song. Null if the user backs out.
+  Future<PhotoMusic?> pickAudio() async {
+    final result = await _methods.invokeMapMethod<Object?, Object?>(
+      'pickAudio',
+    );
+    return result == null ? null : PhotoMusic.fromPicked(result);
+  }
+
+  /// Loudness of the song, [AudioWaveform.levelsPerSecond] levels a second.
+  Future<AudioWaveform> audioWaveform(String path) async {
+    final result = await _methods.invokeMapMethod<Object?, Object?>(
+      'audioWaveform',
+      {'path': path},
+    );
+    return AudioWaveform(
+      levelsPerSecond: (result!['levelsPerSecond']! as num).toInt(),
+      levels: [
+        for (final level in result['levels']! as List)
+          (level as num).toDouble(),
+      ],
+    );
+  }
+
+  Future<void> audioLoad(String path) =>
+      _methods.invokeMethod<void>('audioLoad', {'path': path});
+
+  Future<void> audioPlay(double seconds) => _methods.invokeMethod<void>(
+    'audioPlay',
+    {'ms': (seconds * 1000).round()},
+  );
+
+  Future<void> audioPause() => _methods.invokeMethod<void>('audioPause');
+
+  Future<void> audioSeek(double seconds) => _methods.invokeMethod<void>(
+    'audioSeek',
+    {'ms': (seconds * 1000).round()},
+  );
+
+  /// Playback position in seconds, or null when not playing.
+  Future<double?> audioPosition() async {
+    final ms = await _methods.invokeMethod<int>('audioPosition');
+    return ms == null || ms < 0 ? null : ms / 1000;
+  }
+
+  Future<void> audioRelease() => _methods.invokeMethod<void>('audioRelease');
+}
+
+class AudioWaveform {
+  const AudioWaveform({required this.levelsPerSecond, required this.levels});
+
+  final int levelsPerSecond;
+
+  /// 0..1 each.
+  final List<double> levels;
 }

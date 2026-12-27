@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../edition.dart';
 import '../models/native_video_event.dart';
+import '../models/photo_music.dart';
 import '../models/processed_clip.dart';
 import '../models/quality_profile.dart';
 import '../models/self_host.dart';
@@ -16,6 +17,7 @@ import '../services/pass_service.dart';
 import '../services/self_host_bridge.dart';
 import '../widgets/pass_sheet.dart';
 import '../widgets/tutorial_guide.dart';
+import 'music_editor_screen.dart';
 import 'self_host_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -631,11 +633,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Deletes a song copy once no photo uses it.
+  void _deleteMusicIfUnused(PhotoMusic? music, {String? exceptId}) {
+    if (music == null) return;
+    final used = _videos.any(
+      (item) => item.id != exceptId && item.music?.path == music.path,
+    );
+    if (!used) {
+      unawaited(_videoService.deleteCachedFile(music.path).catchError((_) {}));
+    }
+  }
+
+  /// "Add music" opens the file picker, then the editor; "edit" opens the
+  /// editor on the photo's music.
+  Future<void> _editMusic(VideoSource video) async {
+    if (_isBusy || _delivery != null) return;
+    var music = video.music;
+    if (music == null) {
+      try {
+        music = await _videoService.pickAudio();
+      } catch (error) {
+        if (mounted) _showMessage(_friendlyError(error));
+        return;
+      }
+      if (music == null || !mounted) return;
+    }
+    final result = await Navigator.of(context).push<MusicEditorResult>(
+      MaterialPageRoute(
+        builder: (_) => MusicEditorScreen(
+          photo: video,
+          music: music!,
+          videoService: _videoService,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final index = _videos.indexWhere((item) => item.id == video.id);
+    if (index < 0) {
+      _deleteMusicIfUnused(result.music);
+      return;
+    }
+    final old = _videos[index].music;
+    if (_processedClips.isNotEmpty) {
+      unawaited(_videoService.clearProcessedClips().catchError((_) {}));
+    }
+    setState(() {
+      _videos[index] = _videos[index].withMusic(result.music);
+      _processedClips = const [];
+      _statusMessage = result.music == null
+          ? 'Music removed. This photo becomes a 5-second clip.'
+          : 'Music added. This photo becomes a ${result.music!.lengthSeconds.toStringAsFixed(1)}-second clip.';
+    });
+    if (old != null && old.path != result.music?.path) {
+      _deleteMusicIfUnused(old);
+    }
+  }
+
   Future<void> _removeVideo(VideoSource video) async {
     if (_isBusy || _delivery != null) return;
     try {
       await _videoService.clearProcessedClips();
       await _videoService.deleteCachedFile(video.path);
+      _deleteMusicIfUnused(video.music, exceptId: video.id);
       if (!mounted) return;
       final noun = video.isPhoto ? 'photo' : 'video';
       setState(() {
@@ -1268,6 +1327,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                               enabled: !_isBusy,
                                               onRemove: () =>
                                                   _removeVideo(video),
+                                              onMusic: video.isPhoto
+                                                  ? () => _editMusic(video)
+                                                  : null,
                                             ),
                                           ),
                                         ),
@@ -1283,7 +1345,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     complete: false,
                                     title: 'Prepare on this phone',
                                     description: _photoJob
-                                        ? 'Each photo becomes a 5-second 1080p video clip, so WhatsApp keeps it sharp on Status.'
+                                        ? 'Each photo becomes a 5-second clip in full HD, so WhatsApp keeps it sharp on Status. Add music to a photo and it lasts as long as the music, up to 29 seconds.'
                                         : 'Choose quality. StatusDrop compresses locally, then continues securely to delivery.',
                                     child: Column(
                                       crossAxisAlignment:
@@ -1960,11 +2022,15 @@ class _VideoTile extends StatelessWidget {
     required this.video,
     required this.enabled,
     required this.onRemove,
+    this.onMusic,
   });
 
   final VideoSource video;
   final bool enabled;
   final VoidCallback onRemove;
+
+  /// Photos: add or edit the photo's music.
+  final VoidCallback? onMusic;
 
   @override
   Widget build(BuildContext context) {
@@ -1975,7 +2041,9 @@ class _VideoTile extends StatelessWidget {
         _formatDuration(video.durationSeconds!),
       if (video.width != null && video.height != null && video.width! > 0)
         '${video.width}×${video.height}',
+      if (video.isPhoto) '${video.photoSeconds.toStringAsFixed(1)} s clip',
     ].join(' · ');
+    final music = video.music;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -2018,6 +2086,30 @@ class _VideoTile extends StatelessWidget {
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
+                if (onMusic != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: enabled ? onMusic : null,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: Icon(
+                        music == null
+                            ? Icons.library_music_outlined
+                            : Icons.music_note_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        music == null
+                            ? 'Add music'
+                            : '${music.name} · ${_formatDuration(music.startSeconds)}–${_formatDuration(music.endSeconds)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
