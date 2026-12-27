@@ -219,7 +219,8 @@ class PassService extends ChangeNotifier {
   /// Asks the server again (for example after the app comes back).
   Future<void> refresh() async {
     final token = _token;
-    if (token != null) await _confirm(token, null);
+    if (token == null || checking || buying) return;
+    await _confirm(token, null);
   }
 
   Future<void> _onPurchases(List<PassPurchase> list) async {

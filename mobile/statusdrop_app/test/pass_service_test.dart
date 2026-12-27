@@ -148,6 +148,28 @@ void main() {
     expect(pass.status!.coveredCode, 'ABC123XYZ');
   });
 
+  test('refresh shows the server\'s new count for today', () async {
+    var left = 20;
+    final billing = _FakeBilling()
+      ..owned = const [
+        PassPurchase(token: 'tok', state: PassPurchaseState.restored),
+      ];
+    final api = _FakeApi(
+      (_) => PassStatus(
+        active: true,
+        expiresAt: DateTime.now().add(const Duration(days: 30)),
+        leftToday: left,
+      ),
+    );
+    final pass = PassService(api: api, billing: billing);
+    await pass.start();
+    await _settle();
+    expect(pass.status!.leftToday, 20);
+    left = 19;
+    await pass.refresh();
+    expect(pass.status!.leftToday, 19);
+  });
+
   test('a pending payment shows as pending until Play confirms it', () async {
     final billing = _FakeBilling();
     final pass = PassService(api: _FakeApi((_) => _active()), billing: billing);

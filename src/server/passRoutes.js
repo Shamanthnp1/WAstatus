@@ -62,7 +62,7 @@ const CODE_PATTERN = /^[A-Z0-9]{9}$/;
  * before buying, or held at the free limit, works without starting over.
  */
 function registerPassRoutes(app, {
-  limiter, billing, quota, resolver, attachToCode = () => null, logger = console,
+  limiter, billing, quota, resolver, attachToCode = () => null, now = Date.now, logger = console,
 }) {
   app.post('/api/mobile/pass', limiter, async (req, res) => {
     if (!billing || !quota) {
@@ -73,6 +73,17 @@ function registerPassRoutes(app, {
     const code = typeof req.body.activationCode === 'string' ? req.body.activationCode.toUpperCase() : null;
     if (code !== null && !CODE_PATTERN.test(code)) return res.status(400).json({ error: 'Invalid activation code.' });
     try {
+      // A pass Google confirmed recently is answered from memory, so the app
+      // can refresh today's count as often as it likes. New purchases and
+      // top-ups have a new token, so they are always asked about.
+      const known = quota.passStatus(quota.passKey(token));
+      if (known && known.active && now() - known.checkedAt < PASS_RECHECK_MS) {
+        const attached = code ? attachToCode(code, quota.passKey(token)) : null;
+        return res.json({
+          ...publicStatus(known),
+          ...(attached ? { code: { activationCode: code, expiresAt: attached.expiresAt } } : {}),
+        });
+      }
       const { summary, status } = await resolver.confirm(token);
       logger.log(`[pass] Checked a pass with Google Play: ${summary.active ? 'active' : summary.pending ? 'payment pending' : 'not active'}${summary.test ? ' (test purchase)' : ''}`);
       const attached = code && status.active ? attachToCode(code, quota.passKey(token)) : null;

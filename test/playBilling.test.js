@@ -130,7 +130,7 @@ test('POST /api/mobile/pass reports the pass, and rejects unknown purchases', as
     return { expiresAt: '2027-01-10T06:15:00.000Z' };
   };
   registerPassRoutes(app, {
-    limiter: (req, res, next) => next(), billing, quota, resolver, attachToCode, logger: { log() {}, error() {} },
+    limiter: (req, res, next) => next(), billing, quota, resolver, attachToCode, now: () => NOW, logger: { log() {}, error() {} },
   });
   const server = app.listen(0);
   const url = `http://127.0.0.1:${server.address().port}/api/mobile/pass`;
@@ -164,6 +164,14 @@ test('POST /api/mobile/pass reports the pass, and rejects unknown purchases', as
     const covered = await (await post({ purchaseToken: TOKEN, activationCode: 'abc123xyz' })).json();
     assert.deepStrictEqual(attached, [['ABC123XYZ', quota.passKey(TOKEN)]]);
     assert.deepStrictEqual(covered.code, { activationCode: 'ABC123XYZ', expiresAt: '2027-01-10T06:15:00.000Z' });
+    // Refreshing a pass Google confirmed recently doesn't ask Google again,
+    // and shows today's count.
+    const googleChecks = () => google.calls.filter((c) => c.url.includes('subscriptionsv2')).length;
+    const before = googleChecks();
+    quota.admit({ number: '601', passKey: quota.passKey(TOKEN) });
+    const refreshed = await (await post({ purchaseToken: TOKEN })).json();
+    assert.strictEqual(googleChecks(), before);
+    assert.strictEqual(refreshed.leftToday, 19);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

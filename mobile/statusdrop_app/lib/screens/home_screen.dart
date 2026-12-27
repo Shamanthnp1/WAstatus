@@ -83,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<SelfHostEvent>? _selfHostSubscription;
   Timer? _countdownTimer;
   Timer? _keepWarmTimer;
+  Timer? _passRefreshTimer;
   SelfHostSettings _deliverySettings = const SelfHostSettings();
   _SelfHostOutcome? _selfHostOutcome;
 
@@ -191,6 +192,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _countdownTimer?.cancel();
     _keepWarmTimer?.cancel();
+    _passRefreshTimer?.cancel();
     _eventSubscription?.cancel();
     _selfHostSubscription?.cancel();
     _pass.removeListener(_onPassChanged);
@@ -206,6 +208,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // on what happened when the user comes back.
     if (state == AppLifecycleState.resumed && _selfHostArmed) {
       unawaited(_checkArmedDelivery());
+    }
+    // Back from WhatsApp: the bot counts a code when it receives it, so ask
+    // for today's count now, and again shortly after in case it is still
+    // on its way.
+    if (state == AppLifecycleState.resumed &&
+        _passShown &&
+        _pass.passToken != null) {
+      unawaited(_pass.refresh());
+      if (_delivery != null) {
+        _passRefreshTimer?.cancel();
+        _passRefreshTimer = Timer(const Duration(seconds: 12), () {
+          if (mounted) unawaited(_pass.refresh());
+        });
+      }
     }
     // Back from WhatsApp after a delivery: a natural moment to ask once.
     if (state == AppLifecycleState.resumed && _ratingPromptDue) {
