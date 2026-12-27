@@ -869,7 +869,10 @@ function lineStatus(line) {
 function cloudReservedMessages() {
   let reserved = 0;
   for (const session of sessions.values()) {
-    if (session.lineId === 'cloud' && (session.status === 'pending' || session.status === 'processing')) {
+    // Held codes (over the free limit, waiting for a pass) reserve nothing:
+    // the limit notice must fit, and they need room again when sent.
+    if (session.lineId === 'cloud' && !session.quotaHeld &&
+        (session.status === 'pending' || session.status === 'processing')) {
       reserved += Math.max(0, (session.files?.length || 0) - (session.cloudSent || 0));
     }
   }
@@ -1450,7 +1453,8 @@ function buildQuotaLimitReply(verdict) {
   return (
     `⏳ You've used your ${verdict.limit} free code${verdict.limit === 1 ? '' : 's'} for today. ` +
     'They reset at midnight India time (18:30 UTC).\n\n' +
-    `⭐ Need more? Get the *1-month pass* in the StatusDrop app (tap ⋮ → *Get the pass*): ${CODE_QUOTA.passDailyCodes} codes a day, and split parts count as one code.\n` +
+    '⭐ To get this video now: in the StatusDrop app tap ⋮ → *Get the pass*, then send this same code here again within 15 minutes. ' +
+    `The *1-month pass* gives ${CODE_QUOTA.passDailyCodes} codes a day, and split parts count as one code.\n` +
     `Don't see it? Update StatusDrop on Google Play: ${PLAY_LISTING_URL}`
   );
 }
@@ -1458,6 +1462,47 @@ function buildQuotaLimitReply(verdict) {
 // Like the Cloud per-number limit: the code is spent and its clips deleted,
 // then one notice a day. Expiring first frees the Cloud API messages this
 // code had reserved, so the notice always fits in the budget.
+// A code over the free limit is kept this long (instead of deleted), so the
+// user can buy the pass in the app, which then covers this code, and send it
+// again without compressing the video again.
+const QUOTA_HOLD_MS = 15 * 60 * 1000;
+
+async function holdFreeLimitedCode(line, from, code, session, verdict) {
+  // Only the first time: sending the code again doesn't keep it alive longer.
+  if (!session.quotaHeld) {
+    session.quotaHeld = true;
+    session.expiresAtMs = Date.now() + QUOTA_HOLD_MS;
+    scheduleDeliveryExpiry(code, session, QUOTA_HOLD_MS);
+  }
+  const notify = CODE_QUOTA.markNotified(from);
+  console.log(`${lineTag(line)} Code ${code}: +${callingCode(from)} sender ${senderLogId(from)} is over the free limit of ${verdict.limit}; kept 15 min for a pass${notify ? ', sending the notice' : ' (already told today)'}`);
+  if (!notify) return;
+  try {
+    await sendWhatsAppMessage(line, from, buildQuotaLimitReply(verdict));
+  } catch (err) {
+    console.error('Failed code-limit notice:', err.message);
+  }
+}
+
+/**
+ * The app bought or restored a pass while this code was waiting: the code
+ * becomes a pass code. Returns the code's (maybe extended) expiry, or null
+ * when the code is gone, already counted or being delivered.
+ */
+function attachPassToCode(code, passKey) {
+  const session = sessions.get(code);
+  if (!session || session.status !== 'pending' || session.quota || !passKey) return null;
+  session.passKey = passKey;
+  if (session.quotaHeld) {
+    // A fresh window to send the same code again.
+    session.expiresAtMs = Date.now() + QUOTA_HOLD_MS;
+    scheduleDeliveryExpiry(code, session, QUOTA_HOLD_MS);
+  }
+  console.log(`Code ${code}: now covered by a pass`);
+  const expiresAt = session.expiresAtMs || session.createdAt + DELIVERY_ACTIVATION_TTL_MS;
+  return { expiresAt: new Date(expiresAt).toISOString() };
+}
+
 async function rejectQuotaLimitedDelivery(line, from, code, verdict) {
   recentlySentCodes.add(code);
   setTimeout(() => recentlySentCodes.delete(code), 600000).unref?.();
@@ -1820,9 +1865,10 @@ async function handleIncomingMessage(line, from, text) {
   // another number needs room now. Telling the user would cost a message too,
   // so it stays quiet.
   if (line.kind === 'cloud') {
-    const room = session.lineId === line.id
+    // A code held at the free limit gave up its reserved messages.
+    const room = session.lineId === line.id && !session.quotaHeld
       ? CLOUD_BUDGET.canSpend(0, cloudReservedMessages(), { ignoreDaily: true })
-      : cloudCanTake(session.files.length, { fallback: cloudFallbackActive() });
+      : cloudCanTake(session.files.length, { fallback: session.quotaHeld || cloudFallbackActive() });
     if (!room) {
       console.warn(`${lineTag(line)} Not delivering ${code}: ${CLOUD_BUDGET.pausedReason(cloudReservedMessages()) || 'message budget full'} (${CLOUD_BUDGET.summary()})`);
       return;
@@ -1834,10 +1880,12 @@ async function handleIncomingMessage(line, from, text) {
   if (CODE_QUOTA && !session.quota) {
     const verdict = CODE_QUOTA.admit({ number: from, passKey: session.passKey });
     if (!verdict.ok) {
-      await rejectQuotaLimitedDelivery(line, from, code, verdict);
+      if (verdict.reason === 'free-limit') await holdFreeLimitedCode(line, from, code, session, verdict);
+      else await rejectQuotaLimitedDelivery(line, from, code, verdict);
       return;
     }
     session.quota = verdict.kind;
+    session.quotaHeld = false;
     if (verdict.kind === 'pass') {
       const pass = CODE_QUOTA.passStatus(session.passKey);
       console.log(`Code ${code}: pass code, ${pass.usedToday}/${pass.dailyLimit} today`);
@@ -2652,6 +2700,7 @@ registerPassRoutes(app, {
   billing: PLAY_BILLING,
   quota: CODE_QUOTA,
   resolver: PASS_RESOLVER,
+  attachToCode: attachPassToCode,
   logger: console,
 });
 

@@ -54,17 +54,32 @@ function publicStatus(status, { pending = false } = {}) {
  * directly; the answer says whether the pass is active and how many of
  * today's codes are left.
  */
-function registerPassRoutes(app, { limiter, billing, quota, resolver, logger = console }) {
+const CODE_PATTERN = /^[A-Z0-9]{9}$/;
+
+/**
+ * Optional `activationCode`: the code the app is showing. If the pass is
+ * active, that code becomes a pass code (attachToCode), so a code made just
+ * before buying, or held at the free limit, works without starting over.
+ */
+function registerPassRoutes(app, {
+  limiter, billing, quota, resolver, attachToCode = () => null, logger = console,
+}) {
   app.post('/api/mobile/pass', limiter, async (req, res) => {
     if (!billing || !quota) {
       return res.status(503).json({ error: 'The pass is not available right now. Try again later.' });
     }
     const token = req.body && req.body.purchaseToken;
     if (!isPurchaseToken(token)) return res.status(400).json({ error: 'Invalid purchase token.' });
+    const code = typeof req.body.activationCode === 'string' ? req.body.activationCode.toUpperCase() : null;
+    if (code !== null && !CODE_PATTERN.test(code)) return res.status(400).json({ error: 'Invalid activation code.' });
     try {
       const { summary, status } = await resolver.confirm(token);
       logger.log(`[pass] Checked a pass with Google Play: ${summary.active ? 'active' : summary.pending ? 'payment pending' : 'not active'}${summary.test ? ' (test purchase)' : ''}`);
-      return res.json(publicStatus(status, { pending: summary.pending }));
+      const attached = code && status.active ? attachToCode(code, quota.passKey(token)) : null;
+      return res.json({
+        ...publicStatus(status, { pending: summary.pending }),
+        ...(attached ? { code: { activationCode: code, expiresAt: attached.expiresAt } } : {}),
+      });
     } catch (err) {
       const status = err instanceof PlayBillingError ? err.status : 500;
       if (status >= 500) logger.error(`[pass] Pass check failed: ${err.message}`);

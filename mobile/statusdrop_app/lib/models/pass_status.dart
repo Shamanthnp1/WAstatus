@@ -9,6 +9,8 @@ class PassStatus {
     this.dailyLimit = 20,
     this.numbersUsed = 0,
     this.numbersLimit = 2,
+    this.coveredCode,
+    this.coveredCodeExpiresAt,
   });
 
   /// Reads `POST /api/mobile/pass`, or the `pass` part of a finalize answer.
@@ -16,6 +18,9 @@ class PassStatus {
     int number(String key, int fallback) =>
         (json[key] as num?)?.toInt() ?? fallback;
     final expires = json['expiresAt'];
+    final code = json['code'];
+    final codeMap = code is Map ? Map<String, Object?>.from(code) : null;
+    final codeExpires = codeMap?['expiresAt'];
     return PassStatus(
       active: json['active'] == true,
       pending: json['pending'] == true,
@@ -26,6 +31,10 @@ class PassStatus {
       dailyLimit: number('dailyLimit', 20),
       numbersUsed: number('numbersUsed', 0),
       numbersLimit: number('numbersLimit', 2),
+      coveredCode: codeMap?['activationCode'] as String?,
+      coveredCodeExpiresAt: codeExpires is String
+          ? DateTime.tryParse(codeExpires)?.toUtc()
+          : null,
     );
   }
 
@@ -40,6 +49,11 @@ class PassStatus {
   /// WhatsApp numbers that already used the pass, of [numbersLimit].
   final int numbersUsed;
   final int numbersLimit;
+
+  /// The activation code the server moved onto this pass (made just before
+  /// buying, or held at the free limit), and its new deadline.
+  final String? coveredCode;
+  final DateTime? coveredCodeExpiresAt;
 
   PassStatus copyWith({int? leftToday, DateTime? expiresAt}) => PassStatus(
     active: active,

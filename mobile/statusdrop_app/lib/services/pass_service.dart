@@ -163,6 +163,10 @@ class PassService extends ChangeNotifier {
   /// Sent with each upload. The server checks it with Google itself.
   String? get passToken => _token;
 
+  /// The activation code on screen, if any. A pass bought or restored while
+  /// it shows covers that code too (see [PassStatus.coveredCode]).
+  String? currentCode;
+
   Future<void> start() async {
     if (_started || Edition.current.hasSelfHost) return;
     _started = true;
@@ -243,7 +247,10 @@ class PassService extends ChangeNotifier {
     checking = true;
     notifyListeners();
     try {
-      final confirmed = await _api.checkPass(token);
+      final confirmed = await _api.checkPass(
+        token,
+        activationCode: currentCode,
+      );
       status = confirmed;
       message = confirmed.active || confirmed.pending
           ? null

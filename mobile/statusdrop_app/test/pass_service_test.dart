@@ -46,9 +46,15 @@ class _FakeApi extends MobileApi {
   PassStatus Function(String token) answer;
   final checked = <String>[];
 
+  final codes = <String?>[];
+
   @override
-  Future<PassStatus> checkPass(String purchaseToken) async {
+  Future<PassStatus> checkPass(
+    String purchaseToken, {
+    String? activationCode,
+  }) async {
     checked.add(purchaseToken);
+    codes.add(activationCode);
     return answer(purchaseToken);
   }
 }
@@ -118,6 +124,28 @@ void main() {
     await pass.start();
     await _settle();
     expect(pass.active, isFalse);
+  });
+
+  test('a pass bought while a code shows is sent with that code', () async {
+    final billing = _FakeBilling();
+    final api = _FakeApi(
+      (_) => PassStatus(
+        active: true,
+        expiresAt: DateTime.now().add(const Duration(days: 30)),
+        coveredCode: 'ABC123XYZ',
+        coveredCodeExpiresAt: DateTime.utc(2030),
+      ),
+    );
+    final pass = PassService(api: api, billing: billing);
+    await pass.start();
+    pass.currentCode = 'ABC123XYZ';
+    billing.controller.add(const [
+      PassPurchase(token: 'new', state: PassPurchaseState.purchased),
+    ]);
+    await _settle();
+    await _settle();
+    expect(api.codes, ['ABC123XYZ']);
+    expect(pass.status!.coveredCode, 'ABC123XYZ');
   });
 
   test('a pending payment shows as pending until Play confirms it', () async {

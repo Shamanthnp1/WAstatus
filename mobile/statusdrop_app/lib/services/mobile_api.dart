@@ -60,13 +60,20 @@ class MobileApi {
   final HttpClient _client;
   final String baseUri;
 
-  /// Asks the server to check a Google Play pass purchase with Google.
-  Future<PassStatus> checkPass(String purchaseToken) async {
+  /// Asks the server to check a Google Play pass purchase with Google. With
+  /// [activationCode] (the code on screen), an active pass also covers it.
+  Future<PassStatus> checkPass(
+    String purchaseToken, {
+    String? activationCode,
+  }) async {
     final body = await _retry<Map<String, Object?>>(
       () => _requestJson(
         'POST',
         _endpoint('/api/mobile/pass'),
-        body: {'purchaseToken': purchaseToken},
+        body: {
+          'purchaseToken': purchaseToken,
+          'activationCode': ?activationCode,
+        },
       ),
       attempts: 2,
     );

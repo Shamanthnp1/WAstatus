@@ -165,6 +165,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _selfHost = widget.selfHostBridge ?? SelfHostBridge();
     _ownsPass = widget.passService == null;
     _pass = widget.passService ?? PassService(api: _mobileApi);
+    _pass.addListener(_onPassChanged);
     if (_passShown) unawaited(_pass.start());
     _eventSubscription = _videoService.events.listen(
       _handleNativeEvent,
@@ -192,6 +193,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _keepWarmTimer?.cancel();
     _eventSubscription?.cancel();
     _selfHostSubscription?.cancel();
+    _pass.removeListener(_onPassChanged);
     if (_ownsPass) _pass.dispose();
     if (_ownsMobileApi) _mobileApi.close();
     if (_ownsSelfHost) _selfHost.dispose();
@@ -661,6 +663,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _profile = _videoProfile;
         _processedClips = const [];
         _delivery = null;
+        _pass.currentCode = null;
         _selfHostArmed = false;
         _botNumber = null;
         _selfHostOutcome = null;
@@ -801,6 +804,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
       if (!mounted) return;
       _pass.noteUsage(result.pass);
+      // A pass bought while this code shows will cover it.
+      _pass.currentCode = result.pass == null ? result.activationCode : null;
       final passNote = result.pass == null
           ? ''
           : ' Pass: ${result.pass!.leftToday} of ${result.pass!.dailyLimit} codes left today.';
@@ -822,6 +827,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       });
       _showMessage(_friendlyError(error));
     }
+  }
+
+  /// The server moved the code on screen onto a pass just bought: it now
+  /// counts as a pass code, maybe with a new deadline.
+  void _onPassChanged() {
+    final status = _pass.status;
+    final delivery = _delivery;
+    final covered = status?.coveredCode;
+    if (!mounted ||
+        delivery == null ||
+        covered == null ||
+        covered != delivery.activationCode ||
+        covered != _pass.currentCode) {
+      return;
+    }
+    _pass.currentCode = null;
+    setState(() {
+      _delivery = DeliveryResult(
+        activationCode: delivery.activationCode,
+        whatsAppUrl: delivery.whatsAppUrl,
+        fileCount: delivery.fileCount,
+        expiresAt: status!.coveredCodeExpiresAt ?? delivery.expiresAt,
+        pass: status,
+      );
+      _statusMessage =
+          'Your pass now covers code ${delivery.activationCode}. Send it in WhatsApp.';
+    });
+    _startActivationCountdown();
   }
 
   void _startActivationCountdown() {

@@ -124,7 +124,14 @@ test('POST /api/mobile/pass reports the pass, and rejects unknown purchases', as
   const app = express();
   app.use(express.json());
   const resolver = createPassResolver({ billing, quota, now: () => NOW });
-  registerPassRoutes(app, { limiter: (req, res, next) => next(), billing, quota, resolver, logger: { log() {}, error() {} } });
+  const attached = [];
+  const attachToCode = (code, key) => {
+    attached.push([code, key]);
+    return { expiresAt: '2027-01-10T06:15:00.000Z' };
+  };
+  registerPassRoutes(app, {
+    limiter: (req, res, next) => next(), billing, quota, resolver, attachToCode, logger: { log() {}, error() {} },
+  });
   const server = app.listen(0);
   const url = `http://127.0.0.1:${server.address().port}/api/mobile/pass`;
   try {
@@ -152,6 +159,11 @@ test('POST /api/mobile/pass reports the pass, and rejects unknown purchases', as
     assert.strictEqual(status.checkedAt, undefined);
     assert.strictEqual((await post({ purchaseToken: `${TOKEN}-unknown` })).status, 422);
     assert.strictEqual((await post({ purchaseToken: 'short' })).status, 400);
+    assert.strictEqual((await post({ purchaseToken: TOKEN, activationCode: 'bad code' })).status, 400);
+    // The code on screen is moved onto the pass.
+    const covered = await (await post({ purchaseToken: TOKEN, activationCode: 'abc123xyz' })).json();
+    assert.deepStrictEqual(attached, [['ABC123XYZ', quota.passKey(TOKEN)]]);
+    assert.deepStrictEqual(covered.code, { activationCode: 'ABC123XYZ', expiresAt: '2027-01-10T06:15:00.000Z' });
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
