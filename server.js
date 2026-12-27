@@ -70,7 +70,12 @@ const {
 } = require('./src/server/cloudApi');
 const { CloudBudget, parseBudgetConfig, callingCode } = require('./src/server/cloudBudget');
 const { CodeQuota, parseQuotaConfig } = require('./src/server/codeQuota');
-const { createPlayBilling, parseServiceAccount } = require('./src/server/playBilling');
+const {
+  createPlayBilling,
+  createWorkloadTokenSource,
+  parseServiceAccount,
+  parseWorkloadConfig,
+} = require('./src/server/playBilling');
 const { createPassResolver, registerPassRoutes } = require('./src/server/passRoutes');
 const { acquireLease } = require('./src/server/waLease');
 require('dotenv').config();
@@ -774,21 +779,36 @@ const CODE_QUOTA = QUOTA_HASH_KEY ? new CodeQuota({
 }) : null;
 if (!CODE_QUOTA) console.warn('[quota] No QUOTA_HASH_KEY or META_APP_SECRET: codes are not limited and the pass is off.');
 
-// Google Play check for the pass (PLAY_SERVICE_ACCOUNT_JSON).
+// Google Play check for the pass. Signs in as the pass-checker account with
+// the web app's Azure identity (PLAY_WIF_*, no key file), or with a JSON key
+// (PLAY_SERVICE_ACCOUNT_JSON) as a fallback.
 let PLAY_BILLING = null;
+let PLAY_BILLING_MODE = 'off';
 try {
+  const packageName = process.env.PLAY_PACKAGE_NAME || undefined;
   const serviceAccount = parseServiceAccount(process.env.PLAY_SERVICE_ACCOUNT_JSON);
+  const workload = serviceAccount ? null : parseWorkloadConfig(process.env);
   if (serviceAccount) {
-    PLAY_BILLING = createPlayBilling({
-      serviceAccount,
-      packageName: process.env.PLAY_PACKAGE_NAME || undefined,
-    });
+    PLAY_BILLING = createPlayBilling({ serviceAccount, packageName });
+    PLAY_BILLING_MODE = `key for ${serviceAccount.client_email}`;
+  } else if (workload) {
+    PLAY_BILLING = createPlayBilling({ tokenSource: createWorkloadTokenSource(workload), packageName });
+    PLAY_BILLING_MODE = `Azure identity as ${workload.serviceAccountEmail}`;
   }
 } catch (err) {
-  console.error(`!!! [pass] PLAY_SERVICE_ACCOUNT_JSON is unusable: ${err.message}`);
+  console.error(`!!! [pass] Google Play pass check is off: ${err.message}`);
 }
 const PASS_RESOLVER = createPassResolver({ billing: PLAY_BILLING, quota: CODE_QUOTA });
-console.log(`[quota] Free codes: ${CODE_QUOTA?.enabled ? `${CODE_QUOTA.freeDailyCodes} a day per WhatsApp number` : 'not limited'}; pass: ${PLAY_BILLING && CODE_QUOTA ? `${CODE_QUOTA.passDailyCodes} a day on up to ${CODE_QUOTA.passNumbers} numbers` : 'off (no PLAY_SERVICE_ACCOUNT_JSON)'}.`);
+console.log(`[quota] Free codes: ${CODE_QUOTA?.enabled ? `${CODE_QUOTA.freeDailyCodes} a day per WhatsApp number` : 'not limited'}; pass: ${PLAY_BILLING && CODE_QUOTA ? `${CODE_QUOTA.passDailyCodes} a day on up to ${CODE_QUOTA.passNumbers} numbers (${PLAY_BILLING_MODE})` : 'off (no Google Play sign-in set)'}.`);
+// One check at start (logged): sign-in and Play Console permission both work.
+if (PLAY_BILLING) {
+  setTimeout(() => {
+    PLAY_BILLING.selfCheck().then((r) => {
+      if (r.ok) console.log(`[pass] Google Play pass check ready (${PLAY_BILLING_MODE}): ${r.detail}.`);
+      else console.error(`!!! [pass] Google Play pass check is not working (${PLAY_BILLING_MODE}): ${r.detail}`);
+    });
+  }, 5000).unref();
+}
 
 // Every line that can take a delivery: the Cloud API line, then the Baileys
 // lines that still run. Baileys-only work (connecting, the lease, shutdown)
