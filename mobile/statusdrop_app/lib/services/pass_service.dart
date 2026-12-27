@@ -150,7 +150,14 @@ class PassService extends ChangeNotifier {
   /// The last problem worth showing the user, if any.
   String? message;
 
-  bool get active => status?.active ?? false;
+  /// Active as the server last said, and not past its end date since.
+  bool get active {
+    final current = status;
+    if (current == null || !current.active) return false;
+    final ends = current.expiresAt;
+    return ends == null || ends.isAfter(DateTime.now());
+  }
+
   bool get pending => status?.pending ?? false;
 
   /// Sent with each upload. The server checks it with Google itself.

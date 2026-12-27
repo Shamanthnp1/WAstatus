@@ -103,6 +103,23 @@ void main() {
     },
   );
 
+  test('a pass stops showing as active once its end date passes', () async {
+    final billing = _FakeBilling()
+      ..owned = const [
+        PassPurchase(token: 'tok', state: PassPurchaseState.restored),
+      ];
+    final api = _FakeApi(
+      (_) => PassStatus(
+        active: true,
+        expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      ),
+    );
+    final pass = PassService(api: api, billing: billing);
+    await pass.start();
+    await _settle();
+    expect(pass.active, isFalse);
+  });
+
   test('a pending payment shows as pending until Play confirms it', () async {
     final billing = _FakeBilling();
     final pass = PassService(api: _FakeApi((_) => _active()), billing: billing);
