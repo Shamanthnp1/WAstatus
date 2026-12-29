@@ -16,20 +16,20 @@ const { dayKey } = require('./cloudBudget');
  * PASS_NUMBERS WhatsApp numbers. A pass locks to the first numbers that redeem
  * its codes, so a shared pass gives other people only free codes.
  *
- * Days follow QUOTA_TZ (default Asia/Kolkata). Numbers and purchase tokens are
+ * Days follow QUOTA_TZ (default UTC: one reset moment for users in every\n * country; the app shows it in the phone's own time). Numbers and purchase tokens are
  * stored only as keyed hashes (hashKey is never written to the file).
  *
  * Settings:
  *   FREE_DAILY_CODES  number, or 'off' (default) for no free limit
  *   PASS_DAILY_CODES  default 20
  *   PASS_NUMBERS      default 2
- *   QUOTA_TZ          default Asia/Kolkata
+ *   QUOTA_TZ          default UTC (the app assumes UTC too)
  *   CODE_QUOTA_FILE   where the counts are kept
  */
 
 const DEFAULT_PASS_DAILY_CODES = 20;
 const DEFAULT_PASS_NUMBERS = 2;
-const DEFAULT_TIME_ZONE = 'Asia/Kolkata';
+const DEFAULT_TIME_ZONE = 'UTC';
 // Expired passes are kept a while so a late refund check or top-up still finds them.
 const EXPIRED_PASS_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 

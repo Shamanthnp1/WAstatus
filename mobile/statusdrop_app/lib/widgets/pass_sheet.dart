@@ -17,6 +17,17 @@ const _months = [
   'Dec',
 ];
 
+/// When the daily codes reset: 00:00 UTC (the server's QUOTA_TZ), as a time
+/// of day in the phone's own time zone, for example "5:30 AM" or "08:00".
+String codesResetTime(BuildContext context, {DateTime? now}) {
+  final utc = (now ?? DateTime.now()).toUtc();
+  final nextReset = DateTime.utc(utc.year, utc.month, utc.day + 1).toLocal();
+  return MaterialLocalizations.of(context).formatTimeOfDay(
+    TimeOfDay.fromDateTime(nextReset),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+}
+
 String _date(DateTime? value) {
   if (value == null) return '';
   final d = value.toLocal();
@@ -104,7 +115,7 @@ class _PassSheet extends StatelessWidget {
             ),
             (
               Icons.confirmation_number_outlined,
-              '${status.leftToday} of ${status.dailyLimit} codes left today. They reset at midnight India time.',
+              '${status.leftToday} of ${status.dailyLimit} codes left today. They reset every day at ${codesResetTime(context)} (your time).',
             ),
             (
               Icons.phone_android_rounded,
@@ -113,7 +124,7 @@ class _PassSheet extends StatelessWidget {
           ] else ...[
             (
               Icons.confirmation_number_outlined,
-              'Without a pass: $freeDailyCodes codes a day for each WhatsApp number.',
+              'Without a pass: $freeDailyCodes codes a day for each WhatsApp number. They reset every day at ${codesResetTime(context)} (your time).',
             ),
             (
               Icons.workspace_premium_rounded,

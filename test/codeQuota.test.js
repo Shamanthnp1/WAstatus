@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { CodeQuota, parseQuotaConfig } = require('../src/server/codeQuota');
 
 const DAY = 24 * 60 * 60 * 1000;
-const START = Date.parse('2027-01-10T06:00:00Z'); // 11:30 in India
+const START = Date.parse('2027-01-10T06:00:00Z');
 
 function makeQuota(overrides = {}) {
   let now = START;
@@ -37,12 +37,14 @@ test('free: 2 codes a day per WhatsApp number, then a limit', () => {
   assert.strictEqual(quota.admit({ number: '919876543210' }).ok, true);
 });
 
-test('free codes reset at midnight India time', () => {
+test('free codes reset at 00:00 UTC, for every country', () => {
   const { quota, advance } = makeQuota();
   quota.admit({ number: '1' + '5551234567' });
   quota.admit({ number: '1' + '5551234567' });
   assert.strictEqual(quota.admit({ number: '15551234567' }).ok, false);
-  advance(13 * 60 * 60 * 1000); // 00:30 the next day in India
+  advance(13 * 60 * 60 * 1000); // 19:00 UTC: past midnight in India, not in UTC
+  assert.strictEqual(quota.admit({ number: '15551234567' }).ok, false);
+  advance(6 * 60 * 60 * 1000); // 01:00 UTC the next day
   assert.strictEqual(quota.admit({ number: '15551234567' }).ok, true);
 });
 
@@ -139,6 +141,7 @@ test('settings: the free limit is off unless FREE_DAILY_CODES is set', () => {
   assert.strictEqual(parseQuotaConfig({ FREE_DAILY_CODES: 'off' }).freeDailyCodes, null);
   const on = parseQuotaConfig({ FREE_DAILY_CODES: '2' });
   assert.strictEqual(on.freeDailyCodes, 2);
+  assert.strictEqual(on.timeZone, 'UTC');
   assert.strictEqual(on.passDailyCodes, 20);
   assert.strictEqual(on.passNumbers, 2);
 });

@@ -247,6 +247,33 @@ void main() {
     expect(billing.buys, 1);
   });
 
+  testWidgets('the reset time is 00:00 UTC shown in local time', (
+    tester,
+  ) async {
+    late String shown;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            shown = codesResetTime(
+              context,
+              now: DateTime.utc(2027, 1, 10, 15, 0),
+            );
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    final local = DateTime.utc(2027, 1, 11).toLocal();
+    final context = tester.element(find.byType(SizedBox));
+    expect(
+      shown,
+      MaterialLocalizations.of(
+        context,
+      ).formatTimeOfDay(TimeOfDay.fromDateTime(local)),
+    );
+  });
+
   testWidgets('card shows an active pass', (tester) async {
     final billing = _FakeBilling()
       ..owned = const [

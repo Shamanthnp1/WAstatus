@@ -1447,12 +1447,12 @@ function buildQuotaLimitReply(verdict) {
   if (verdict.reason === 'pass-limit') {
     return (
       `⏳ You've used all ${verdict.limit} codes of your pass for today. ` +
-      'They reset at midnight India time (18:30 UTC). Please try again tomorrow.'
+      'They reset every day at 00:00 UTC. Please try again tomorrow.'
     );
   }
   return (
     `⏳ You've used your ${verdict.limit} free code${verdict.limit === 1 ? '' : 's'} for today. ` +
-    'They reset at midnight India time (18:30 UTC).\n\n' +
+    'They reset every day at 00:00 UTC.\n\n' +
     '⭐ To get this video now: in the StatusDrop app tap ⋮ → *Get the pass*, then send this same code here again within 15 minutes. ' +
     `The *1-month pass* gives ${CODE_QUOTA.passDailyCodes} codes a day, and split parts count as one code.\n` +
     `Don't see it? Update StatusDrop on Google Play: ${PLAY_LISTING_URL}`
