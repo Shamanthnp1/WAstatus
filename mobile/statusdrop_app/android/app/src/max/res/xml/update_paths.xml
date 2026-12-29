@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MAX self-update: Android's installer may read only the downloaded APK. -->
+<paths>
+    <cache-path name="update" path="update/" />
+</paths>

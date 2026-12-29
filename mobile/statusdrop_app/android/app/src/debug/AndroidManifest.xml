@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Plain HTTP to 127.0.0.1 only, for testing the MAX self-update. -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
 </manifest>

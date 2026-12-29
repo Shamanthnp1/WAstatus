@@ -44,6 +44,8 @@ class MainActivity : FlutterActivity() {
     private val selfHostChannel = SelfHostChannel(this)
     // Rewarded ads in MAX; an empty stand-in in global.
     private val adsChannel = AdsChannel(this)
+    // MAX updates itself from GitHub releases; Play updates global.
+    private val updateChannel = UpdateChannel(this)
     private var eventSink: EventChannel.EventSink? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingMaxFiles = MAX_FILES
@@ -72,6 +74,7 @@ class MainActivity : FlutterActivity() {
 
         selfHostChannel.register(flutterEngine.dartExecutor.binaryMessenger)
         adsChannel.register(flutterEngine.dartExecutor.binaryMessenger)
+        updateChannel.register(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -596,6 +599,7 @@ class MainActivity : FlutterActivity() {
         videoProcessor.shutdown()
         selfHostChannel.dispose()
         adsChannel.dispose()
+        updateChannel.dispose()
         previewPlayer.release()
         audioExecutor.shutdownNow()
         ioExecutor.shutdownNow()
