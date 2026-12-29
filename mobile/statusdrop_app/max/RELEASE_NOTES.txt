@@ -1,0 +1,9 @@
+StatusDrop MAX 1.2.0
+• Sharper Status videos: full-HD clips are now 1152×1920, a size WhatsApp keeps sharp
+• Updates inside the app: when a new version is out, tap Update. Android asks once to allow it
+• Photos with music: pick a song and choose the part on a waveform, up to 29 seconds
+• Up to 500 MB, 10 minutes of video and 24 clips at a time
+• Sends from your own WhatsApp only: Message yourself (now the default) or a second number as your bot. The StatusDrop number is in the Google Play version
+• WhatsApp connects while your clips compress, so sending starts straight away
+• One short ad unlocks MAX for 24 hours. If no ad is available, the app opens anyway
+• Bug fixes

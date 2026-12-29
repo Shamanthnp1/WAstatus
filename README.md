@@ -64,7 +64,7 @@ It's for anyone who posts videos to Status: people sharing with friends and fami
 | Delivery from a StatusDrop WhatsApp number | Yes | Yes |
 | **Message yourself**: your own number sends the clips to your "Message yourself" chat | No | Yes |
 | **Second number as a bot**: a second number you own replies with your clips | No | Yes |
-| Updates | Automatic through Google Play | Download new versions from the website |
+| Updates | Automatic through Google Play | In the app from 1.2.0 (tap Update) |
 | Get it | [Google Play](https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop) | [wastatusvideo.com/max](https://www.wastatusvideo.com/max) |
 
 MAX's self-host methods run a WhatsApp connection on your own phone (embedded Node.js and Baileys in a foreground service). Nothing uploads to StatusDrop, and your WhatsApp login stays on the phone. The connection is unofficial: WhatsApp may log out or restrict numbers that behave like bots, and brand-new numbers are the most at risk. MAX installs next to the Play version and is published as `StatusDrop-MAX.apk` on each [GitHub release](https://github.com/Shamanthnp1/WAstatus/releases).

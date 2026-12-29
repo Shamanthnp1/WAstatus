@@ -3,7 +3,8 @@ name: Release
 # Publishes a GitHub release when a version tag is pushed, for example:
 #   git tag v1.0.1 && git push origin v1.0.1
 # The tag must match the version in mobile/statusdrop_app/pubspec.yaml.
-# Release notes come from mobile/statusdrop_app/play/RELEASE_NOTES.txt, and
+# Release notes come from mobile/statusdrop_app/play/RELEASE_NOTES.txt and
+# mobile/statusdrop_app/max/RELEASE_NOTES.txt (MAX), and
 # GitHub attaches the matching source code (needed for the GPL app) itself.
 # This workflow does not build or deploy anything.
 

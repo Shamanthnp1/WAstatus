@@ -20,6 +20,13 @@ if [ "$tag" != "v$version_name" ]; then
 fi
 
 play_url="https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop"
+max_notes="$app_dir/max/RELEASE_NOTES.txt"
+
+# Drops the "StatusDrop x.y.z" / "StatusDrop MAX x.y.z" title line and turns
+# "•" bullets into Markdown.
+notes() {
+  sed -e '1{/^StatusDrop /d;}' -e 's/^•[[:space:]]*/- /' "$1" | sed -e '/./,$!d'
+}
 
 {
   echo "## Get it on Google Play"
@@ -30,13 +37,18 @@ play_url="https://play.google.com/store/apps/details?id=com.wastatusvideo.status
   echo
   echo "## What's in this version"
   echo
-  # Drop the "StatusDrop x.y.z" title line and turn "•" bullets into Markdown.
-  sed -e '1{/^StatusDrop /d;}' -e 's/^•[[:space:]]*/- /' "$app_dir/play/RELEASE_NOTES.txt" | sed -e '/./,$!d'
+  notes "$app_dir/play/RELEASE_NOTES.txt"
   echo
   echo "## StatusDrop MAX"
   echo
-  echo "\`StatusDrop-MAX.apk\` below is StatusDrop MAX: the same app plus delivery from your own WhatsApp number (Message yourself, or a second number as your bot). It installs next to the Google Play version. Install steps and the risks of the self-host methods: https://wastatusvideo.com/max"
+  echo "\`StatusDrop-MAX.apk\` below is StatusDrop MAX: the app with delivery from your own WhatsApp number (Message yourself, or a second number as your bot). It installs next to the Google Play version. Install steps and the risks of the self-host methods: https://wastatusvideo.com/max"
   echo
+  if [ -f "$max_notes" ]; then
+    echo "### What's new in MAX $version_name"
+    echo
+    notes "$max_notes"
+    echo
+  fi
   echo "## Source code"
   echo
   echo "The source archives below match this release. The Android app is GPL-3.0 (it bundles FFmpegKit with x264); the backend is AGPL-3.0-or-later. Build steps: [$app_dir/README.md](https://github.com/${GITHUB_REPOSITORY:-Shamanthnp1/WAstatus}/blob/$tag/$app_dir/README.md)."
