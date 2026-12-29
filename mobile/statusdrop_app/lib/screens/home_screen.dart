@@ -18,6 +18,7 @@ import '../services/pass_service.dart';
 import '../services/self_host_bridge.dart';
 import '../widgets/pass_sheet.dart';
 import '../widgets/tutorial_guide.dart';
+import '../widgets/versions_banner.dart';
 import 'music_editor_screen.dart';
 import 'self_host_screen.dart';
 
@@ -105,6 +106,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Rating prompt progress (Play build only), kept in native app state.
   int _deliveriesOpened = 0;
   bool _ratingPromptShown = false;
+
+  /// Play build: the "three versions" banner. Shown until dismissed. Starts
+  /// hidden until the saved state is read, so it doesn't flash.
+  bool _versionsDismissed = true;
+  bool _appStateLoaded = false;
   bool _ratingPromptDue = false;
   String? _lastCountedCode;
 
@@ -1008,15 +1014,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // second delivery. Play policy: no incentives, no "5 stars" wording, no
   // "do you like it?" question first, and it can always be dismissed.
   Future<void> _loadAppState() async {
+    var dismissed = false;
     try {
       final json = await _videoService.getAppState();
       final map = json == null ? null : jsonDecode(json);
       if (map is Map) {
         _deliveriesOpened = (map['deliveriesOpened'] as num?)?.toInt() ?? 0;
         _ratingPromptShown = map['ratingPromptShown'] == true;
+        dismissed = map['versionsBannerDismissed'] == true;
       }
     } catch (_) {
       // Start counting from zero.
+    }
+    if (mounted) {
+      setState(() {
+        _versionsDismissed = dismissed;
+        _appStateLoaded = true;
+      });
     }
     _ratingPromptDue =
         !_ratingPromptShown && _deliveriesOpened >= _ratingAfterDeliveries;
@@ -1028,11 +1042,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         jsonEncode({
           'deliveriesOpened': _deliveriesOpened,
           'ratingPromptShown': _ratingPromptShown,
+          'versionsBannerDismissed': _versionsDismissed,
         }),
       );
     } catch (_) {
       // Not worth bothering the user about.
     }
+  }
+
+  void _dismissVersionsBanner() {
+    setState(() => _versionsDismissed = true);
+    unawaited(_saveAppState());
   }
 
   void _noteDeliveryOpened(String code) {
@@ -1222,6 +1242,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       PassCard(
                         service: _pass,
                         onOpen: () => showPassSheet(context, _pass),
+                      ),
+                    ],
+                    // Hidden while a code shows, so the code stays near the top.
+                    if (_passShown &&
+                        _appStateLoaded &&
+                        !_versionsDismissed &&
+                        _delivery == null) ...[
+                      const SizedBox(height: 14),
+                      ListenableBuilder(
+                        listenable: _pass,
+                        builder: (context, _) => VersionsBanner(
+                          passActive: _pass.active,
+                          onPass: () => showPassSheet(context, _pass),
+                          onMax: () => _openSupportLink(maxEditionPage),
+                          onDismiss: _dismissVersionsBanner,
+                        ),
                       ),
                     ],
                     if (Edition.current.hasSelfHost)

@@ -528,6 +528,32 @@
       .qcard__panel p { padding: 0 20px 24px; }
     }
 
+    /* ---------- Versions: three ways to use StatusDrop ---------- */
+    .versions {
+      display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--col-gap);
+      padding: clamp(96px, 11vw, 180px) var(--margin);
+    }
+    .versions h2 { grid-column: 1 / span 9; font-size: var(--step-head); }
+    .versions__lead { grid-column: 1 / span 6; margin-top: 24px; max-width: 46ch; }
+    .versions__grid {
+      grid-column: 1 / span 10; margin-top: 56px;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--col-gap);
+    }
+    .vcard { display: flex; flex-direction: column; gap: 20px; padding: 32px 28px; border-radius: var(--radius); background: var(--pale); }
+    .vcard:nth-child(2) { background: var(--mint); }
+    .vcard__tag { font-size: var(--step-small); font-weight: 600; letter-spacing: 0.01em; }
+    .vcard h3 { font-size: var(--step-lead); letter-spacing: -0.02em; line-height: 1.1; }
+    .vcard ul { display: grid; gap: 10px; }
+    .vcard li { position: relative; padding-left: 28px; }
+    .vcard li::before { content: "✓"; position: absolute; left: 0; font-weight: 700; }
+    .vcard li.con::before { content: "–"; }
+    .vcard .btn { margin-top: auto; align-self: flex-start; }
+    @media (max-width: 899px) {
+      .versions { grid-template-columns: minmax(0, 1fr); }
+      .versions h2, .versions__lead, .versions__grid { grid-column: 1; }
+      .versions__grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
     /* ---------- Closing: the app's first screen, already open ---------- */
     .cta {
       background: var(--accent); color: var(--white);
@@ -918,6 +944,39 @@
             </div></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- VERSIONS (keep in step with the app's "Use the version that suits you" banner) -->
+    <section class="versions" id="versions" aria-labelledby="versionsTitle">
+      <h2 id="versionsTitle" data-reveal>Use the version that suits you</h2>
+      <p class="versions__lead" data-reveal style="--d:1">StatusDrop comes in two versions. They make the same full-HD clips; they differ in how the clips reach you and what it costs.</p>
+      <div class="versions__grid" data-reveal style="--d:2">
+        <article class="vcard">
+          <p class="vcard__tag">Freemium</p>
+          <h3>Google Play</h3>
+          <ul>
+            <li>Installs and updates from Google Play</li>
+            <li>Nothing to link: the StatusDrop number sends your clips</li>
+            <li>2 free codes a day, or 20 a day with the 1-month pass</li>
+            <li class="con">Daily code limit without the pass</li>
+            <li class="con">No 90-second (no splitting) option</li>
+          </ul>
+          <a class="btn btn--night" href="https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop" target="_blank" rel="noopener">Get it on Google Play</a>
+        </article>
+        <article class="vcard">
+          <p class="vcard__tag">Free · 1 ad a day</p>
+          <h3>StatusDrop MAX</h3>
+          <ul>
+            <li>No daily code limit</li>
+            <li>Sends from your own WhatsApp or a second number you own</li>
+            <li>90 seconds without splitting</li>
+            <li class="con">One short ad every 24 hours</li>
+            <li class="con">From this website, not Google Play; you update it yourself</li>
+            <li class="con">Uses an unofficial WhatsApp connection (a small risk to your number)</li>
+          </ul>
+          <a class="btn btn--night" href="/max">About StatusDrop MAX</a>
+        </article>
       </div>
     </section>
 
