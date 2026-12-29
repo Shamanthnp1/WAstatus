@@ -141,7 +141,7 @@ class _SupportPage extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final steps = [
-      'Tap the button below.',
+      'Tap the button above.',
       'Watch the ad to the end (about 20–30 seconds).',
       'Use StatusDrop MAX free for the next 24 hours.',
     ];

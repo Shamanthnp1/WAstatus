@@ -31,7 +31,7 @@ class AdsChannel(private val activity: Activity) {
          * Not a secret: it is in every app that shows Unity ads. Empty turns
          * the ads (and the 24-hour pass) off.
          */
-        private const val UNITY_GAME_ID = ""
+        private const val UNITY_GAME_ID = "800566599"
         private const val PLACEMENT = "Rewarded_Android"
         private const val PASS_MS = 24L * 60L * 60L * 1000L
         private const val LOAD_TIMEOUT_MS = 20_000L
@@ -42,7 +42,8 @@ class AdsChannel(private val activity: Activity) {
 
     private enum class InitState { IDLE, STARTING, READY, FAILED }
 
-    private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    // Lazy: this object is made before the activity has a context.
+    private val prefs by lazy { activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var initState = InitState.IDLE
     private val afterInit = mutableListOf<(Boolean) -> Unit>()
