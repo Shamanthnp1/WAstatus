@@ -238,7 +238,7 @@
       </div>
     </a>
     <h1>Privacy Policy</h1>
-    <p>Last updated: November 9, 2026</p>
+    <p>Last updated: December 29, 2026</p>
   </header>
 
   <main class="container" id="privacyMain" tabindex="-1">
@@ -257,8 +257,10 @@
           videos and photos are compressed locally and are not uploaded. With
           the StatusDrop number, only finished clips are sent to our service.
           With StatusDrop MAX's self-host methods, nothing is sent to our
-          service. The website no longer compresses videos. We do not sell
-          personal information or require an account.
+          service. The Google Play version can sell an optional pass through
+          Google Play, and StatusDrop MAX shows one ad a day through Unity Ads.
+          The website no longer compresses videos. We do not sell personal
+          information or require an account.
         </p>
       </div>
     </div>
@@ -299,9 +301,38 @@
           so the service can return the correct clips.
         </li>
         <li>
+          <strong>Daily code counts:</strong> to apply the free daily limit, the
+          service keeps a keyed one-way hash of the WhatsApp number that sends a
+          code, with a count for the current day. It cannot be turned back into
+          the number.
+        </li>
+        <li>
+          <strong>1-month pass (Google Play version):</strong> when you buy or
+          restore the pass, the app sends its Google Play purchase token to our
+          service, which checks it with Google Play. We keep only a keyed one-way
+          hash of the token, the pass end date, today's code count and hashes of
+          the up to two WhatsApp numbers that use it. Google processes the
+          payment; we never receive card, UPI or bank details.
+        </li>
+        <li>
+          <strong>App version:</strong> the app sends its version and edition
+          with uploads, so the service can tell users of old versions to update.
+        </li>
+        <li>
+          <strong>Ads in StatusDrop MAX:</strong> MAX includes the Unity Ads SDK.
+          When it shows an ad, Unity processes information such as your IP
+          address, device and app details and how you interact with the ad. It
+          uses your device's advertising ID for personalised ads only if you turn
+          on "Personalised ads" in MAX. Unity handles this data under the
+          <a href="https://unity.com/legal/game-player-and-app-user-privacy-policy" target="_blank" rel="noopener" class="contact-link">Unity privacy policy</a>.
+          The 24-hour unlock and your choice are stored only on your phone.
+        </li>
+        <li>
           <strong>Website analytics:</strong> Google Analytics may process page
           views, interactions, approximate location, and browser/device details
-          on the website. The Android app contains no analytics or advertising SDK.
+          on the website. The Android app contains no analytics SDK. The Google
+          Play version contains no advertising SDK; StatusDrop MAX includes Unity
+          Ads (see above).
         </li>
         <li>
           <strong>Support messages:</strong> information you voluntarily send by
@@ -316,7 +347,7 @@
       <h2>🚫 Data We Do Not Request</h2>
       <ul>
         <li>No StatusDrop account, name, or profile is required</li>
-        <li>No address-book, contacts, location, advertising ID, or payment information</li>
+        <li>No address-book, contacts or location. The Google Play version does not use an advertising ID, and we never receive payment details</li>
         <li>No broad Android photo/video storage permission</li>
         <li>Original videos selected in the Android app are not uploaded to our servers</li>
         <li>Video content is not used for analytics, advertising, or model training</li>
@@ -337,9 +368,10 @@
         <li>Temporarily storing finished clips for activation and WhatsApp delivery</li>
         <li>Matching an activation message to the correct temporary delivery session</li>
         <li>Preventing abuse, enforcing limits, and diagnosing service failures</li>
+        <li>Checking pass purchases with Google Play and counting daily codes</li>
         <li>Responding to support requests you choose to send</li>
         <li>Measuring website usage through Google Analytics; the Android app has no analytics SDK</li>
-        <li>Displaying website advertising through Google AdSense when enabled; the Android app contains no ads</li>
+        <li>Displaying website advertising through Google AdSense when enabled; the Google Play app contains no ads, and StatusDrop MAX shows one rewarded ad a day through Unity Ads</li>
       </ul>
     </div>
 
@@ -371,6 +403,11 @@
           immediate deletion attempt fails.
         </li>
         <li>
+          <strong>Code counts and passes:</strong> daily code counts are cleared
+          every day at 00:00 UTC. A pass record (hashes only) is deleted 7 days
+          after the pass ends.
+        </li>
+        <li>
           We do not maintain a user account database or video-history database.
           Infrastructure providers may retain ordinary security and operational
           logs according to their own configured retention periods.
@@ -398,7 +435,7 @@
         <li>With the StatusDrop number, the Android app does not ask you to type or store a phone number</li>
         <li>The service does not access your address book or unrelated WhatsApp conversations</li>
         <li>Operational server logs use a short one-way pseudonymous sender identifier rather than the full phone number or activation-message text</li>
-        <li>Delivery currently uses an unofficial multi-device client and is not endorsed by WhatsApp LLC or Meta Platforms, Inc.</li>
+        <li>One StatusDrop number uses the official WhatsApp Business Platform (Cloud API) from Meta. The other StatusDrop numbers use an unofficial multi-device client that is not endorsed by WhatsApp LLC or Meta Platforms, Inc.</li>
       </ul>
       <div class="highlight">
         <p>
@@ -438,8 +475,9 @@
       <ul>
         <li><strong>Microsoft Azure</strong> — API hosting, clip verification, and delivery coordination</li>
         <li><strong>Cloudflare R2</strong> — temporary encrypted-in-transit storage of uploads and finished clips</li>
-        <li><strong>WhatsApp (Meta)</strong> — user-initiated activation messaging and clip delivery</li>
-        <li><strong>Google Play</strong> — Android app distribution, integrity, and store services</li>
+        <li><strong>WhatsApp (Meta)</strong> — user-initiated activation messaging and clip delivery, including the WhatsApp Business Platform (Cloud API)</li>
+        <li><strong>Google Play</strong> — Android app distribution, integrity and store services, payment for the 1-month pass, and checking pass purchases</li>
+        <li><strong>Unity Ads</strong> — the once-a-day ad in StatusDrop MAX only; it is not included in the Google Play version</li>
         <li><strong>Vercel</strong> — public website hosting</li>
         <li><strong>Google Analytics</strong> — website audience and usage measurement only; it is not included in the Android app</li>
         <li><strong>Google AdSense</strong> — website advertising when enabled; it is not included in the Android app</li>
@@ -456,9 +494,12 @@
     <div class="section">
       <h2>🍪 Cookies, Local Storage & Advertising</h2>
       <p>
-        The Android app does not use browser cookies, Google Analytics, or an
-        advertising SDK. It uses private app cache for selected originals and
-        generated clips as described in the retention section.
+        The Android app does not use browser cookies or Google Analytics. It uses
+        private app cache for selected originals and generated clips as described
+        in the retention section. The Google Play version contains no advertising
+        SDK. StatusDrop MAX contains the Unity Ads SDK for its once-a-day ad; the
+        first time, MAX asks whether ads may be personalised, and that choice is
+        sent to Unity before any ad loads.
       </p>
       <p>
         The StatusDrop website uses local storage for simple preferences such as
