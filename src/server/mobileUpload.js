@@ -63,6 +63,16 @@ function isOutdatedAppVersion(header, minimum = CURRENT_APP_VERSION) {
   return false;
 }
 
+// Shown in apps older than CURRENT_APP_VERSION when they try to upload. Those
+// apps can't be made to update (the forced Google Play update arrived in
+// 1.1.2), and their clips blur on Status. Keep ": " out of this text: apps up
+// to 1.1.1 show only the part after the first ": ". They show it in a
+// 4-second snack bar, so it stays short.
+const OUTDATED_APP_MESSAGE =
+  'This version of StatusDrop is no longer supported. ' +
+  'Update StatusDrop on Google Play. ' +
+  'On StatusDrop MAX, get the new MAX at wastatusvideo.com/max.';
+
 function formatMegabytes(bytes) {
   return `${(bytes / 1_000_000).toFixed(1).replace(/\.0$/, '')} MB`;
 }
@@ -345,12 +355,22 @@ function registerMobileUploadRoutes(app, {
   resolvePass = async () => null,
   // (passKey) => the pass status for the app, or null.
   passStatus = () => null,
+  // True: apps older than CURRENT_APP_VERSION get OUTDATED_APP_MESSAGE
+  // instead of an upload, before any clip is sent.
+  blockOutdatedApps = false,
   logger = console,
 }) {
   const store = new MobileUploadStore({ deleteFromR2, logger });
 
   app.post('/api/mobile/sessions', limiter, (req, res) => {
     try {
+      const appVersion = req.get('x-statusdrop-version');
+      if (blockOutdatedApps && isOutdatedAppVersion(appVersion)) {
+        logger.log(`Mobile upload refused: app ${appVersion || 'before 1.1.2'} is no longer supported`);
+        // 426 Upgrade Required: old apps retry only 408, 409, 429 and 5xx,
+        // so the message shows at once.
+        throw new MobileUploadError(426, OUTDATED_APP_MESSAGE);
+      }
       const manifest = validateMobileManifest(req.body);
       requireDeliveryAvailable(isDeliveryAvailable, manifest.clips.length);
       const { session, token } = store.create(manifest);
@@ -546,6 +566,7 @@ function registerMobileUploadRoutes(app, {
 
 module.exports = {
   CURRENT_APP_VERSION,
+  OUTDATED_APP_MESSAGE,
   DELIVERY_UNAVAILABLE_MESSAGE,
   isOutdatedAppVersion,
   MAX_MOBILE_CLIPS,

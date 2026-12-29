@@ -54,6 +54,7 @@ const {
   registerMobileUploadRoutes,
   MobileUploadError,
   DELIVERY_UNAVAILABLE_MESSAGE,
+  CURRENT_APP_VERSION,
 } = require('./src/server/mobileUpload');
 const { registerWebRetirement } = require('./src/server/webRetirement');
 const { downloadToFile } = require('./src/server/mediaDownload');
@@ -841,6 +842,11 @@ let lineAssignSeq = 0;
 // server is switched off with this before its login files are copied over.
 // Unset or anything else means enabled (unchanged behaviour).
 const WHATSAPP_ENABLED = process.env.WHATSAPP_ENABLED !== 'false';
+
+// Apps older than 1.1.2 (no forced Google Play update, clips that blur on
+// Status) are told to update when they try to upload. BLOCK_OLD_APPS=off lets
+// them upload again without a new deploy.
+const BLOCK_OLD_APPS = process.env.BLOCK_OLD_APPS !== 'off';
 
 function lineTag(line) { return `[WA ${line.id}]`; }
 
@@ -2690,6 +2696,9 @@ const mobileUploadStore = registerMobileUploadRoutes(app, {
   isDeliveryAvailable: isWhatsAppDeliveryAvailable,
   resolvePass: PASS_RESOLVER.resolve,
   passStatus: (key) => CODE_QUOTA?.passStatus(key) || null,
+  // Apps older than 1.1.2 are told to update instead of uploading.
+  // BLOCK_OLD_APPS=off lets them upload again.
+  blockOutdatedApps: BLOCK_OLD_APPS,
   logger: console,
 });
 
@@ -2770,6 +2779,7 @@ Local: http://localhost:${PORT}
   // Start each WhatsApp line after Express is up so pairing codes show in logs.
   // One after another, so the WA Web version is fetched once and both lines
   // don't hit WhatsApp at the same instant.
+  console.log(`[apps] Apps older than ${CURRENT_APP_VERSION}: ${BLOCK_OLD_APPS ? 'told to update, no uploads' : 'allowed (BLOCK_OLD_APPS=off)'}.`);
   console.log(`WhatsApp lines configured: ${DELIVERY_LINES.map((line) => line.id).join(', ') || 'none'}`);
   if (CLOUD_LINE) {
     for (const line of WA_LINES.filter((l) => l.replacedByCloud)) {
