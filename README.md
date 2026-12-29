@@ -34,25 +34,25 @@ A sharp video from your phone often looks soft and blurry once it's on WhatsApp 
 
 StatusDrop handles both:
 
-- **It prepares each video so WhatsApp has less reason to compress it again.** Clips are re-encoded to a profile that kept its quality in testing: 1080×1920 H.264 at about 30 fps (60 fps videos got re-encoded), under WhatsApp's roughly 16 MB limit.
+- **It prepares each video so WhatsApp has less reason to compress it again.** Clips are re-encoded to a profile that kept its quality in testing: 1152×1920 H.264 at about 30 fps, under WhatsApp's roughly 16 MB limit. WhatsApp on some phones re-encodes 1080-wide clips to 720p when they are forwarded to Status, but leaves 1152-wide ones alone; 60 fps clips got re-encoded too.
 - **It splits long videos for you** into ready-to-post parts.
 - **It sends the clips to your own WhatsApp chat.** In testing, a clip received in a chat and then posted with the [steps below](#post-in-full-hd) stayed sharp, while the same file uploaded from the gallery or forwarded from another phone came out blurry.
 
 It's for anyone who posts videos to Status: people sharing with friends and family, creators, and small shops that use Status for updates.
 
-**Why an app?** StatusDrop started as a website that compressed videos on a server. That was expensive to run, so the work moved onto your phone. That keeps StatusDrop free, and your original videos never leave the phone.
+**Why an app?** StatusDrop started as a website that compressed videos on a server. That was expensive to run, so the work moved onto your phone. That keeps a free version possible, and your original videos never leave the phone.
 
 ## Features
 
 - **Compresses on your phone.** FFmpeg with x264 runs locally; your original videos are never uploaded.
 - **Three quality options.**
-  - 1080×1920 HD in parts up to 29 seconds.
-  - 1080×1920 with no splitting: one clip up to 90 seconds (WhatsApp's Status limit) at the same bitrate. Clips can reach about 45 MB, so it needs fast internet.
+  - 1152×1920 HD in parts up to 29 seconds.
   - 720×1280 in longer parts up to 59 seconds.
-- **Photos to Status videos.** Pick up to 10 photos; each becomes a 5-second 1080p clip, so WhatsApp keeps it sharp on Status.
+  - MAX only: 1152×1920 with no splitting, one clip up to 90 seconds (WhatsApp's Status limit) at the same bitrate. Clips can reach about 45 MB, so it needs fast internet.
+- **Photos to Status videos.** Pick up to 10 photos; each becomes a 5-second full-HD clip. Add music and choose the part on a waveform, and the photo lasts as long as that part, up to 29 seconds.
 - **Splits long videos automatically** into Status-ready parts.
 - **Delivers to your own WhatsApp.** Tap *Open WhatsApp*, send the prefilled code, and the clips arrive in that chat.
-- **Private by design.** No account or login, no ads, no analytics SDK, and no broad photo or storage permission; videos and photos are picked with Android's system picker.
+- **Private by design.** No account or login, no analytics SDK, no ads in the Google Play version, and no broad photo or storage permission; videos and photos are picked with Android's system picker.
 - **Built-in guides:** a one-time "Before you start" card (turn on HD in WhatsApp) and a step-by-step poster guide for posting in full HD, with an accessible light and dark interface.
 - **Open source.** The app and the backend are both in this repository.
 
@@ -60,10 +60,13 @@ It's for anyone who posts videos to Status: people sharing with friends and fami
 
 | | **StatusDrop** (Google Play) | **StatusDrop MAX** (website) |
 |---|---|---|
-| On-phone compression, all quality options, photos | Yes | Yes |
-| Delivery from a StatusDrop WhatsApp number | Yes | Yes |
+| On-phone compression, 29- and 59-second parts, photos with music | Yes | Yes |
+| 90 seconds without splitting | No | Yes |
+| Delivery from a StatusDrop WhatsApp number | Yes | No (from 1.2.0) |
 | **Message yourself**: your own number sends the clips to your "Message yourself" chat | No | Yes |
 | **Second number as a bot**: a second number you own replies with your clips | No | Yes |
+| Codes a day | 2 free, or 20 with the 1-month pass (Google Play, paid once) | No daily limit |
+| Ads | None | One short rewarded ad every 24 hours (Unity Ads) |
 | Updates | Automatic through Google Play | In the app from 1.2.0 (tap Update) |
 | Get it | [Google Play](https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop) | [wastatusvideo.com/max](https://www.wastatusvideo.com/max) |
 

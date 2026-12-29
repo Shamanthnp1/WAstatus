@@ -18,7 +18,7 @@
 
   <!-- PRIMARY SEO — exact search terms people type -->
   <meta name="description"
-    content="Free WhatsApp Status video compressor. Upload HD videos up to 300MB, auto-split long videos into 29-second clips. No blur, no watermark, no login needed. Works worldwide!"/>
+    content="Free WhatsApp Status video compressor app for Android. Compresses on your phone, splits long videos into 29-second HD clips and sends them to your WhatsApp. Up to 500 MB, no blur, no watermark, no login."/>
 
   <meta name="keywords"
     content="whatsapp status video compressor, hd whatsapp status, upload long video whatsapp status, whatsapp status video quality, compress video for whatsapp, whatsapp status 30 second video, split video whatsapp status, whatsapp video blur fix, free whatsapp status video, whatsapp status hd video upload"/>
@@ -33,7 +33,7 @@
   <meta property="og:type" content="website"/>
   <meta property="og:site_name" content="StatusDrop"/>
   <meta property="og:title" content="WhatsApp Status Video Compressor - HD Videos Free"/>
-  <meta property="og:description" content="Stop blurry WhatsApp Status videos! Compress & send HD videos directly to your WhatsApp. Auto-splits long videos. 100% Free, No login needed."/>
+  <meta property="og:description" content="Stop blurry WhatsApp Status videos! Compress on your phone and get HD clips in your WhatsApp. Auto-splits long videos. Free to start, no login needed."/>
   <meta property="og:image" content="https://www.wastatusvideo.com/logo.png"/>
   <meta property="og:url" content="https://www.wastatusvideo.com"/>
 
@@ -53,12 +53,12 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
+    "@type": "MobileApplication",
     "name": "StatusDrop - WhatsApp Status Video Compressor",
     "url": "https://www.wastatusvideo.com",
-    "description": "Free WhatsApp Status video compressor. Upload HD videos, auto-split long videos into 29-second clips. No blur, no watermark.",
+    "description": "Android app that compresses videos on your phone for WhatsApp Status, splits long videos into 29-second HD clips and sends them to your WhatsApp. No blur, no watermark.",
     "applicationCategory": "MultimediaApplication",
-    "operatingSystem": "Any",
+    "operatingSystem": "Android 10 or newer",
     "offers": {
       "@type": "Offer",
       "price": "0",
@@ -69,7 +69,7 @@
       "Auto Split Long Videos",
       "No Watermark",
       "No Login Required",
-      "300MB Upload Limit",
+      "Up to 500 MB of Video",
       "WhatsApp Status Ready"
     ]
   }
@@ -94,7 +94,7 @@
         "name": "How do I upload a long video to WhatsApp Status?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "WhatsApp Status only allows 29-second videos. StatusDrop automatically splits your long video into multiple 29-second clips and sends them all directly to your WhatsApp for free."
+          "text": "WhatsApp Status only allows short videos. The StatusDrop app splits your long video into 29-second HD clips on your phone and sends them all to your WhatsApp in one delivery."
         }
       },
       {
@@ -102,7 +102,7 @@
         "name": "Is StatusDrop free to use?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes, StatusDrop is completely free. No login, no watermark, no hidden fees. Upload videos up to 300MB and receive them HD quality on WhatsApp."
+          "text": "Yes, to start. The Google Play version gives 2 free codes a day for each WhatsApp number, and the optional 1-month pass gives 20 a day. StatusDrop MAX is free with one short ad a day. No login and no watermark."
         }
       },
       {
@@ -110,7 +110,7 @@
         "name": "What video formats does StatusDrop support?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "StatusDrop supports MP4, MOV, AVI, MKV, 3GP and WMV formats up to 300MB in size."
+          "text": "StatusDrop supports MP4, MOV, AVI, MKV, 3GP and WMV, up to 500 MB and 10 minutes of video in total, and photos in JPEG, PNG, WebP or HEIC."
         }
       }
     ]
@@ -365,6 +365,8 @@
       border-radius: var(--radius); overflow: clip; background: var(--night);
       transition: transform 150ms var(--ease-out);
     }
+    /* The first field also holds the section title, so its card sits lower. */
+    .flow__field:nth-child(1) .flow__card { top: 50%; }
     @media (hover: hover) and (pointer: fine) { .flow__field:hover .flow__card { transform: translateY(-6px); } }
     .flow__clause {
       margin-top: auto; max-width: 15ch;
@@ -764,7 +766,7 @@
         <div class="hero__actions">
           <a class="btn" href="https://play.google.com/store/apps/details?id=com.wastatusvideo.statusdrop" target="_blank" rel="noopener">Get it on Google Play</a>
         </div>
-        <p class="hero__note">Free, no login, Android&nbsp;10 or newer. Your original video never leaves your phone.</p>
+        <p class="hero__note">Free to start with 2 codes a day. No login, Android&nbsp;10 or newer. Your original video never leaves your phone.</p>
       </div>
       <div class="hero__stage">
         <div class="hero__shape" aria-hidden="true"></div>
@@ -782,9 +784,9 @@
       <h2 class="flow__title" id="flowTitle">How the app works</h2>
       <ol class="flow__list">
         <li class="flow__field">
-          <figure class="flow__card"><img data-reveal src="/img/app/card-choose.webp" width="628" height="362" loading="lazy" decoding="async"
-               alt="The app’s Choose videos step: up to 3 videos, 300&nbsp;MB in total."/></figure>
-          <p class="flow__clause" data-reveal style="--d:1">First, pick up to 3 videos.</p>
+          <figure class="flow__card"><img data-reveal src="/img/app/card-choose.webp" width="628" height="452" loading="lazy" decoding="async"
+               alt="The app’s Choose videos step: up to 3 videos or 10 photos, 500&nbsp;MB in total."/></figure>
+          <p class="flow__clause" data-reveal style="--d:1">First, pick up to 3 videos or 10 photos.</p>
         </li>
         <li class="flow__field">
           <figure class="flow__card"><img data-reveal style="--d:1" src="/img/app/card-compress.webp" width="600" height="582" loading="lazy" decoding="async"
@@ -817,13 +819,13 @@
           <legend>Quality</legend>
           <div class="choice">
             <label><input type="radio" name="calcProfile" value="hd29" checked/>1080p HD <small>29-second parts</small></label>
-            <label><input type="radio" name="calcProfile" value="hd90"/>1080p, no splitting <small>One clip up to 90 seconds</small></label>
+            <label><input type="radio" name="calcProfile" value="hd90"/>1080p, no splitting <small>Up to 90 seconds, MAX only</small></label>
             <label><input type="radio" name="calcProfile" value="long59"/>720p longer clips <small>Up to 59 seconds</small></label>
           </div>
         </fieldset>
       </form>
       <p class="parts__result" data-reveal style="--d:2"><span id="calcParts">5</span> <span class="parts__unit" id="calcUnit">parts</span></p>
-      <p class="parts__how" id="calcHow" data-reveal style="--d:3">Your video’s length divided by 29 seconds, rounded up. Each part stays under 16&nbsp;MB, and one delivery holds up to 20 parts.</p>
+      <p class="parts__how" id="calcHow" data-reveal style="--d:3">Your video’s length divided by 29 seconds, rounded up. Each part stays under 16&nbsp;MB, and one delivery takes up to 10 minutes of video.</p>
       <ol class="segments" id="calcSegments" aria-hidden="true">
         <li style="--w:29;--i:0"></li><li style="--w:29;--i:1"></li><li style="--w:29;--i:2"></li><li style="--w:29;--i:3"></li><li style="--w:14;--i:4"></li>
       </ol>
@@ -904,16 +906,16 @@
           <div class="qcard__body">
             <h3><button class="qcard__btn" type="button" id="faqQ2" aria-expanded="false" aria-controls="faqA2">How do I upload a long video to WhatsApp Status?</button></h3>
             <div class="qcard__panel" id="faqA2" role="region" aria-labelledby="faqQ2"><div>
-              <p>StatusDrop splits a long video into 29-second parts, or 59-second parts in 720p, and sends them all to your WhatsApp for free. Post them in order and they play one after another. For videos up to 90 seconds, choose 1080p with no splitting to get a single clip (it needs fast internet).</p>
+              <p>StatusDrop splits a long video into 29-second parts, or 59-second parts in 720p, and sends them all to your WhatsApp in one delivery. Post them in order and they play one after another. One delivery takes up to 10 minutes of video. In StatusDrop MAX, videos up to 90 seconds can also be one clip with no splitting (it needs fast internet).</p>
             </div></div>
           </div>
         </div>
         <div class="qcard" style="--i:2">
           <span class="qcard__tab" aria-hidden="true">Price</span>
           <div class="qcard__body">
-            <h3><button class="qcard__btn" type="button" id="faqQ3" aria-expanded="false" aria-controls="faqA3">Is StatusDrop really free?</button></h3>
+            <h3><button class="qcard__btn" type="button" id="faqQ3" aria-expanded="false" aria-controls="faqA3">Is StatusDrop free?</button></h3>
             <div class="qcard__panel" id="faqA3" role="region" aria-labelledby="faqQ3"><div>
-              <p>Yes, 100% free. No login, no account, no watermark and no hidden fees. Choose up to 3 videos, 300&nbsp;MB in total, and get them back in HD on WhatsApp.</p>
+              <p>Yes, to start. The Google Play version gives you 2 free codes a day for each WhatsApp number, and each code brings one delivery (up to 3 videos or 10 photos). Need more? The 1-month pass gives 20 codes a day on up to 2 numbers. You pay once through Google Play, and it doesn't renew by itself. Free codes reset every day at 00:00 UTC. StatusDrop MAX is free with one short ad a day and no daily code limit. No login and no watermark in either.</p>
             </div></div>
           </div>
         </div>
@@ -922,7 +924,7 @@
           <div class="qcard__body">
             <h3><button class="qcard__btn" type="button" id="faqQ4" aria-expanded="false" aria-controls="faqA4">What video formats are supported?</button></h3>
             <div class="qcard__panel" id="faqA4" role="region" aria-labelledby="faqQ4"><div>
-              <p>MP4, MOV, AVI, MKV, 3GP and WMV, up to 300&nbsp;MB in total. You can also pick up to 10 photos (JPEG, PNG, WebP or HEIC): each one becomes a 5-second HD video clip.</p>
+              <p>MP4, MOV, AVI, MKV, 3GP and WMV, up to 500&nbsp;MB and 10 minutes of video in total. You can also pick up to 10 photos (JPEG, PNG, WebP or HEIC): each one becomes a 5-second HD clip, or you can add music and it lasts as long as the part you choose, up to 29 seconds.</p>
             </div></div>
           </div>
         </div>
@@ -940,7 +942,7 @@
           <div class="qcard__body">
             <h3><button class="qcard__btn" type="button" id="faqQ6" aria-expanded="false" aria-controls="faqA6">Where did the website compressor go?</button></h3>
             <div class="qcard__panel" id="faqA6" role="region" aria-labelledby="faqQ6"><div>
-              <p>It has been retired. Compressing videos on our servers was expensive to run, so the free Android app now does the work on your phone. That keeps StatusDrop free and sustainable.</p>
+              <p>It has been retired. Compressing videos on our servers was expensive to run, so the Android app now does the work on your phone. That keeps the free version running.</p>
             </div></div>
           </div>
         </div>
@@ -1041,7 +1043,7 @@
   (function () {
     'use strict';
 
-    // Parts calculator. Same rule as the app: ceil(length / part length), at most 20 parts per delivery.
+    // Parts calculator. Same rule as the app: ceil(length / part length), at most 10 minutes of video per delivery.
     var range = document.getElementById('calcLength');
     if (range) {
       var lengthOut = document.getElementById('calcLengthOut');
@@ -1050,7 +1052,7 @@
       var howOut = document.getElementById('calcHow');
       var segments = document.getElementById('calcSegments');
       var status = document.getElementById('calcStatus');
-      var MAX_PARTS = 20;
+      var MAX_SECONDS = 600; // the app's maxVideoSeconds
       var announceTimer = null;
 
       var short = function (s) {
@@ -1079,18 +1081,19 @@
         range.setAttribute('aria-valuetext', spoken(total));
         partsOut.textContent = parts;
         unitOut.textContent = parts === 1 ? 'part' : 'parts';
-        howOut.textContent = parts > MAX_PARTS
-          ? 'That is more than the 20 parts one delivery can hold. Trim the video, or choose 720p for 59-second parts.'
+        var tooLong = total > MAX_SECONDS;
+        howOut.textContent = tooLong
+          ? 'That is longer than the 10 minutes of video one delivery can take. Trim the video first.'
           : profile === 'hd90' && parts === 1
-            ? 'One clip, no splitting. ' + sizeNote + '.'
-            : "Your video’s length divided by " + partSeconds + ' seconds, rounded up. ' + sizeNote + ', and one delivery holds up to 20 parts.';
+            ? 'One clip, no splitting (StatusDrop MAX). ' + sizeNote + '.'
+            : "Your video’s length divided by " + partSeconds + ' seconds, rounded up. ' + sizeNote + ', and one delivery takes up to 10 minutes of video.';
 
         var list = document.createDocumentFragment();
         for (var i = 0; i < parts; i++) {
           var li = document.createElement('li');
           li.style.setProperty('--w', Math.min(partSeconds, total - i * partSeconds));
           li.style.setProperty('--i', i);
-          if (i >= MAX_PARTS) li.className = 'is-over';
+          if (i * partSeconds >= MAX_SECONDS) li.className = 'is-over';
           list.appendChild(li);
         }
         segments.replaceChildren(list);
@@ -1099,7 +1102,7 @@
           clearTimeout(announceTimer);
           announceTimer = setTimeout(function () {
             status.textContent = spoken(total) + ': ' + parts + ' ' + (parts === 1 ? 'part' : 'parts') +
-              (parts > MAX_PARTS ? ', more than one delivery can hold.' : '.');
+              (tooLong ? ', longer than one delivery can take.' : '.');
           }, 500);
         }
       };

@@ -37,10 +37,10 @@ The app uses the backend's `/api/mobile/*` routes. The old website compressor wa
 | Source selection | 3 videos (500 MiB and 10 minutes total), or 10 photos (500 MiB total) |
 | Generated delivery | 24 clips maximum |
 | Accepted clip size | 15,800,000 bytes (60,000,000 for 1080p no splitting) |
-| 1080p profile (`hd29`) | 1080×1920, up to 29 seconds, H.264 CRF 23 |
-| 1080p no splitting (`hd90`, MAX only) | 1080×1920, one clip up to 89 seconds, same bitrate; longer sources split into 89-second parts |
+| 1080p profile (`hd29`) | 1152×1920, up to 29 seconds, H.264 CRF 23, level 4.2 |
+| 1080p no splitting (`hd90`, MAX only) | 1152×1920, one clip up to 89 seconds, same bitrate; longer sources split into 89-second parts |
 | 720p profile (`long59`) | 720×1280, up to 59 seconds, H.264 CRF 24 |
-| Photo clips (`photo5`) | 1080×1920, 5 seconds per photo, H.264 CRF 18, silent AAC, photo fitted on black |
+| Photo clips (`photo5`) | 1152×1920, 5 seconds per photo (silent AAC), or 1 to 29 seconds with the chosen part of a song (fade in and out), H.264 CRF 18, photo fitted on black |
 | Encode retries | 3 bounded attempts per clip |
 | Activation deadline | 5 minutes after successful finalize |
 
