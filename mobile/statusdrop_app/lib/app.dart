@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
 import 'theme/statusdrop_theme.dart';
+import 'widgets/ad_gate.dart';
 import 'widgets/update_gate.dart';
 
 class StatusDropApp extends StatelessWidget {
@@ -14,8 +15,10 @@ class StatusDropApp extends StatelessWidget {
     theme: StatusDropTheme.light,
     darkTheme: StatusDropTheme.dark,
     themeMode: ThemeMode.system,
-    // Above the Navigator, so the update screen also covers pushed screens.
-    builder: (context, child) => UpdateGate(child: child ?? const SizedBox()),
+    // Above the Navigator, so these screens also cover pushed screens:
+    // the Play update screen (Play build) and the ad page (MAX).
+    builder: (context, child) =>
+        UpdateGate(child: AdGate(child: child ?? const SizedBox())),
     home: const HomeScreen(),
   );
 }

@@ -146,6 +146,9 @@ dependencies {
     // requires a GPL-compatible client release plus corresponding source/notices.
     implementation("com.arthenica:smart-exception-java:0.2.1")
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl:8.1.7")
+    // MAX only: rewarded ads (watch one for 24 hours of sending). The Play
+    // build has no ad SDK; see src/global/kotlin/.../AdsChannel.kt.
+    add("maxImplementation", "com.unity3d.ads:unity-ads:4.22.0")
 }
 
 // ---------------------------------------------------------------------------

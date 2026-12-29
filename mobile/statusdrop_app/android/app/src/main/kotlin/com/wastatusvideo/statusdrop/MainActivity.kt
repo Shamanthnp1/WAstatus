@@ -42,6 +42,8 @@ class MainActivity : FlutterActivity() {
     private val previewPlayer = AudioPreviewPlayer()
     // Self-host delivery in the MAX edition; an empty stand-in in global.
     private val selfHostChannel = SelfHostChannel(this)
+    // Rewarded ads in MAX; an empty stand-in in global.
+    private val adsChannel = AdsChannel(this)
     private var eventSink: EventChannel.EventSink? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingMaxFiles = MAX_FILES
@@ -69,6 +71,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(::handleMethodCall)
 
         selfHostChannel.register(flutterEngine.dartExecutor.binaryMessenger)
+        adsChannel.register(flutterEngine.dartExecutor.binaryMessenger)
     }
 
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -592,6 +595,7 @@ class MainActivity : FlutterActivity() {
         pendingPickResult = null
         videoProcessor.shutdown()
         selfHostChannel.dispose()
+        adsChannel.dispose()
         previewPlayer.release()
         audioExecutor.shutdownNow()
         ioExecutor.shutdownNow()

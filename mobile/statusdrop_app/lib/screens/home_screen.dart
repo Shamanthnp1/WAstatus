@@ -12,6 +12,7 @@ import '../models/quality_profile.dart';
 import '../models/self_host.dart';
 import '../models/video_source.dart';
 import '../services/mobile_api.dart';
+import '../services/ads_service.dart';
 import '../services/native_video_service.dart';
 import '../services/pass_service.dart';
 import '../services/self_host_bridge.dart';
@@ -27,6 +28,7 @@ class HomeScreen extends StatefulWidget {
     this.mobileApi,
     this.selfHostBridge,
     this.passService,
+    this.adsService,
   });
 
   final NativeVideoService? videoService;
@@ -35,6 +37,9 @@ class HomeScreen extends StatefulWidget {
 
   /// The 1-month pass (Google Play build only).
   final PassService? passService;
+
+  /// The 24-hour pass from a rewarded ad (MAX only).
+  final AdsService? adsService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -78,6 +83,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final bool _ownsSelfHost;
   late final PassService _pass;
   late final bool _ownsPass;
+
+  /// MAX: the 24-hour pass from a rewarded ad (the ad page is AdGate).
+  late final AdsService _ads;
 
   /// The pass applies to codes from the StatusDrop number (Play build).
   bool get _passShown => !Edition.current.hasSelfHost;
@@ -170,6 +178,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pass = widget.passService ?? PassService(api: _mobileApi);
     _pass.addListener(_onPassChanged);
     if (_passShown) unawaited(_pass.start());
+    _ads = widget.adsService ?? AdsService();
+    if (Edition.current.hasSelfHost) unawaited(_ads.status());
     _eventSubscription = _videoService.events.listen(
       _handleNativeEvent,
       onError: (Object error) {
@@ -772,6 +782,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  String _passTime(DateTime? until) {
+    if (until == null) return 'tomorrow';
+    final local = until.toLocal();
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(local),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    final today = DateTime.now();
+    final sameDay =
+        local.year == today.year &&
+        local.month == today.month &&
+        local.day == today.day;
+    return '${sameDay ? 'today' : 'tomorrow'}, $time';
+  }
+
   Future<void> _startProcessing() async {
     if (_videos.isEmpty || _isBusy || _delivery != null) return;
     if (_selfHostMode && _deliverySettings.linkedNumber == null) {
@@ -780,6 +805,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
       return;
     }
+
     setState(() {
       _isProcessing = true;
       _processedClips = const [];
@@ -1198,6 +1224,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         onOpen: () => showPassSheet(context, _pass),
                       ),
                     ],
+                    if (Edition.current.hasSelfHost)
+                      ValueListenableBuilder<AdsStatus>(
+                        valueListenable: AdsService.latest,
+                        builder: (context, ads, _) =>
+                            ads.passActiveAt(DateTime.now())
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 14),
+                                child: _AdPassCard(
+                                  untilText: _passTime(ads.passUntil),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     // One-time WhatsApp setup. Hidden while a delivery panel
                     // shows, so the code or result stays near the top.
                     if (_delivery == null && _selfHostOutcome == null) ...[
@@ -2768,6 +2807,26 @@ class _SaveThenShareNote extends StatelessWidget {
 }
 
 enum _AppMenuAction { pass, delivery, rate, about }
+
+/// MAX home: the 24-hour pass from the ad is on.
+class _AdPassCard extends StatelessWidget {
+  const _AdPassCard({required this.untilText});
+
+  final String untilText;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(Icons.verified_rounded, color: scheme.primary),
+        title: const Text('Thanks for your support'),
+        subtitle: Text('StatusDrop MAX is unlocked until $untilText.'),
+      ),
+    );
+  }
+}
 
 class _AboutSheet extends StatelessWidget {
   const _AboutSheet({required this.onOpenLink});
