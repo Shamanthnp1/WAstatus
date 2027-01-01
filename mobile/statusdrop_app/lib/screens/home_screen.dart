@@ -927,13 +927,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _startActivationCountdown();
     } catch (error) {
       if (!mounted) return;
+      final freePaused =
+          _passShown &&
+          error is MobileApiException &&
+          error.isFreeDeliveryPaused;
       setState(() {
         _isUploading = false;
-        _statusMessage =
-            'Upload failed. Your finished clips were kept for retry.';
+        _statusMessage = freePaused
+            ? 'Free delivery is paused. Your finished clips were kept.'
+            : 'Upload failed. Your finished clips were kept for retry.';
       });
-      _showMessage(_friendlyError(error));
+      if (freePaused) {
+        unawaited(_showFreeDeliveryPaused(_friendlyError(error)));
+      } else {
+        _showMessage(_friendlyError(error));
+      }
     }
+  }
+
+  /// Free delivery is paused: pass holders still get their videos. After
+  /// buying the pass, sending again uploads the same clips with it.
+  Future<void> _showFreeDeliveryPaused(String message) async {
+    final getPass = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.workspace_premium_rounded),
+        title: const Text('Free delivery is paused'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Get the pass'),
+          ),
+        ],
+      ),
+    );
+    if (getPass == true && mounted) await showPassSheet(context, _pass);
   }
 
   /// The server moved the code on screen onto a pass just bought: it now

@@ -38,6 +38,9 @@ class MobileApiException implements Exception {
       statusCode == 429 ||
       statusCode! >= 500;
 
+  /// The server paused free delivery; pass holders still get their videos.
+  bool get isFreeDeliveryPaused => statusCode == 402;
+
   @override
   String toString() => message;
 }
@@ -122,6 +125,12 @@ class MobileApi {
               .toList(growable: false),
         },
         expectedStatuses: const {201},
+        // Sent at the start too: when free delivery is paused, pass holders
+        // can still upload (the server answers 402 to free users).
+        headers: {
+          if (passToken != null && passToken.isNotEmpty)
+            'X-StatusDrop-Pass': passToken,
+        },
       ),
       attempts: 2,
     );

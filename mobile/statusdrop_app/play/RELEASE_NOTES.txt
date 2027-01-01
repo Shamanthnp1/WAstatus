@@ -1,6 +1,4 @@
-StatusDrop 1.2.0
-• 1-month pass: 20 codes a day on up to 2 WhatsApp numbers. Paid once through Google Play, no auto-renewal
-• Free: 2 codes a day for each WhatsApp number, reset every day at 00:00 UTC
-• Photos with music: pick a song and choose the part on a waveform. The photo lasts as long as the music, up to 29 seconds
-• Compare the Google Play version with StatusDrop MAX on the home screen
+StatusDrop 1.2.1
+• With the 1-month pass, your videos keep coming even when free delivery is paused at busy times
+• If free delivery is paused, the app tells you and lets you get the pass right away
 • Bug fixes
