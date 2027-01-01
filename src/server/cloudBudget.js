@@ -19,11 +19,15 @@ const path = require('path');
  * Messaging account's timezone: Meta resets the free tier at midnight there.
  *
  * Settings:
- *   CLOUD_MONTHLY_MESSAGE_BUDGET  default 950; raise it to allow paid messages
- *   CLOUD_PAID_MESSAGES           'on': keep sending after Meta starts billing
- *                                 (a payment method is set up), up to the
- *                                 monthly budget. Off by default: the first
- *                                 billed message pauses the line for the month.
+ *   CLOUD_MONTHLY_MESSAGE_BUDGET  default 950: what everyone may use, inside
+ *                                 Meta's 1,000 free messages. Keep it under 1,000.
+ *   CLOUD_PAID_MESSAGES           'on': pass holders keep getting deliveries
+ *                                 after the free messages are used up (Meta bills
+ *                                 them; a payment method must be set up). Free
+ *                                 users always stop at the first billed message.
+ *   CLOUD_PASS_MESSAGE_BUDGET     messages a month counting pass holders' paid
+ *                                 ones (default: CLOUD_MONTHLY_MESSAGE_BUDGET).
+ *                                 Only used with CLOUD_PAID_MESSAGES=on.
  *   CLOUD_DAILY_MESSAGE_BUDGET    'auto' (default: spread the month), a number, or 'off'
  *   CLOUD_BUDGET_TZ               default Asia/Kolkata
  *   CLOUD_USAGE_FILE              where the counts are kept
@@ -73,6 +77,7 @@ function daysInMonth(day) {
  */
 function parseBudgetConfig(env = process.env) {
   const monthly = Number.parseInt(env.CLOUD_MONTHLY_MESSAGE_BUDGET, 10);
+  const passMonthly = Number.parseInt(env.CLOUD_PASS_MESSAGE_BUDGET, 10);
   const dailyRaw = String(env.CLOUD_DAILY_MESSAGE_BUDGET || 'auto').trim().toLowerCase();
   const dailyNumber = Number.parseInt(dailyRaw, 10);
   let timeZone = String(env.CLOUD_BUDGET_TZ || DEFAULT_TIME_ZONE).trim();
@@ -92,6 +97,7 @@ function parseBudgetConfig(env = process.env) {
       ? null
       : (Number.isFinite(userNumber) && userNumber > 0 ? userNumber : DEFAULT_USER_DAILY_DELIVERIES),
     paidMessages: String(env.CLOUD_PAID_MESSAGES || '').trim().toLowerCase() === 'on',
+    passMonthlyLimit: Number.isFinite(passMonthly) && passMonthly >= 0 ? passMonthly : null,
     timeZone,
   };
 }
@@ -106,9 +112,11 @@ class CloudBudget {
     monthlyLimit = DEFAULT_MONTHLY_BUDGET,
     daily = 'auto',
     userDailyLimit = DEFAULT_USER_DAILY_DELIVERIES,
-    // True: Meta billing a message doesn't pause the line; only the monthly
-    // budget limits what is spent.
+    // True: pass holders' deliveries carry on after Meta starts billing, up to
+    // passMonthlyLimit. Free users stop at the first billed message either way.
     paidMessages = false,
+    // Monthly limit for pass holders' deliveries (null: the same as everyone's).
+    passMonthlyLimit = null,
     // Key for hashing phone numbers. A plain hash of a phone number can be
     // reversed by trying every number, so it is keyed with a server secret
     // that is not stored in the usage file.
@@ -123,6 +131,7 @@ class CloudBudget {
     this.daily = daily;
     this.userDailyLimit = userDailyLimit;
     this.paidMessages = Boolean(paidMessages);
+    this.passMonthlyLimit = passMonthlyLimit;
     this.hashKey = hashKey || 'statusdrop-cloud-users';
     this.timeZone = timeZone;
     this.now = now;
@@ -289,27 +298,36 @@ class CloudBudget {
    * Room for `count` more messages on top of `reserved` already promised to
    * open deliveries?
    */
+  /** This month's limit for a delivery with (pass) or without a pass. */
+  limitFor(pass = false) {
+    if (!pass || !this.paidMessages || this.passMonthlyLimit === null) return this.monthlyLimit;
+    return Math.max(this.monthlyLimit, this.passMonthlyLimit);
+  }
+
   /**
-   * @param {{ignoreDaily?: boolean}} [options] ignoreDaily: only the monthly
-   *   budget applies (fallback when no other line can deliver, and codes that
-   *   were already admitted under the daily share)
+   * @param {{ignoreDaily?: boolean, pass?: boolean}} [options]
+   *   ignoreDaily: only the monthly budget applies (fallback when no other
+   *   line can deliver, and codes that were already admitted under the daily
+   *   share). pass: a pass holder's delivery, which may use paid messages
+   *   (CLOUD_PAID_MESSAGES) up to the pass budget.
    */
-  canSpend(count, reserved = 0, { ignoreDaily = false } = {}) {
+  canSpend(count, reserved = 0, { ignoreDaily = false, pass = false } = {}) {
     this._rollover();
     const s = this.state;
-    if (s.billableSeen && !this.paidMessages) return false;
+    if (s.billableSeen && !(pass && this.paidMessages)) return false;
     const need = Math.max(0, count) + Math.max(0, reserved);
-    if (s.monthSent + need > this.monthlyLimit) return false;
+    if (s.monthSent + need > this.limitFor(pass)) return false;
     if (!ignoreDaily && s.dayLimit !== null && s.daySent + need > s.dayLimit) return false;
     return true;
   }
 
   /** Why the line is paused, or null while it has room for one message. */
-  pausedReason(reserved = 0) {
-    if (this.canSpend(1, reserved)) return null;
+  pausedReason(reserved = 0, { pass = false } = {}) {
+    if (this.canSpend(1, reserved, { pass })) return null;
     const s = this.state;
-    if (s.billableSeen && !this.paidMessages) return 'Meta reported a billable message';
-    if (s.monthSent + reserved + 1 > this.monthlyLimit) return `monthly budget of ${this.monthlyLimit} messages used`;
+    if (s.billableSeen && !(pass && this.paidMessages)) return 'Meta reported a billable message';
+    const limit = this.limitFor(pass);
+    if (s.monthSent + reserved + 1 > limit) return `monthly budget of ${limit} messages used`;
     return `today's share of the free messages (${s.dayLimit}) used`;
   }
 
@@ -346,7 +364,7 @@ class CloudBudget {
     if (!this.state.billableSeen) {
       this.state.billableSeen = true;
       if (this.paidMessages) {
-        this.logger.log(`[WA cloud] Meta started billing: this month's free messages are used up. Paid messages are on, up to the monthly budget of ${this.monthlyLimit}.`);
+        this.logger.log(`[WA cloud] Meta started billing: this month's free messages are used up. Free users stop; pass holders carry on up to ${this.limitFor(true)} messages this month.`);
       } else {
         this.logger.error('!!! [WA cloud] Meta reported a billable message: the free tier is used up. The Cloud API line is paused until next month.');
       }

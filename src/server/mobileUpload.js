@@ -314,15 +314,44 @@ function mobileErrorResponse(res, error, logger = console) {
   });
 }
 
+// Shown to free users when no free WhatsApp line can deliver but pass holders
+// still can (the Cloud API's paid messages). 402: apps retry only 408, 409,
+// 429 and 5xx, so it shows at once; from 1.2.1 the app adds a pass button.
+// No ": " (older apps cut at the first one).
+const FREE_DELIVERY_PAUSED_MESSAGE =
+  'Free delivery is paused right now because of high demand. ' +
+  'With the 1-month pass, your videos keep coming. ' +
+  'Get the pass in the app, or try again later.';
+
+// From this version the app sends its pass when an upload starts. 1.2.0 (the
+// first with the pass) sends it only at finalize.
+const PASS_AT_START_VERSION = '1.2.1';
+const FIRST_PASS_VERSION = '1.2.0';
+
+/** True for apps that may hold a pass but only say so at finalize. */
+function sendsPassOnlyAtFinalize(appVersion) {
+  return !isOutdatedAppVersion(appVersion, FIRST_PASS_VERSION) &&
+    isOutdatedAppVersion(appVersion, PASS_AT_START_VERSION);
+}
+
 // Refuse new work while no WhatsApp line can deliver it. Without this the app
 // would upload, receive an activation code, and the user's message would go
 // unanswered (the bot ignores messages older than 90s once it reconnects).
 // clipCount lets a line with a message budget (Cloud API) say no before the
-// clips upload instead of after.
-function requireDeliveryAvailable(isDeliveryAvailable, clipCount) {
-  if (!isDeliveryAvailable(clipCount)) {
+// clips upload instead of after. When only pass holders can get a delivery,
+// free users get FREE_DELIVERY_PAUSED_MESSAGE. getPassKey is called only then
+// (it may ask Google Play); passMayFollow lets an upload start whose pass is
+// only sent at finalize.
+async function requireDeliveryAvailable(isDeliveryAvailable, clipCount, {
+  getPassKey = async () => null,
+  passMayFollow = false,
+} = {}) {
+  if (isDeliveryAvailable(clipCount)) return;
+  if (!isDeliveryAvailable(clipCount, { pass: true })) {
     throw new MobileUploadError(503, DELIVERY_UNAVAILABLE_MESSAGE);
   }
+  if (passMayFollow || await getPassKey()) return;
+  throw new MobileUploadError(402, FREE_DELIVERY_PAUSED_MESSAGE);
 }
 
 function requireAuthorizedSession(store, req) {
@@ -346,9 +375,10 @@ function registerMobileUploadRoutes(app, {
   deleteFromR2,
   probeClip,
   createDeliverySession,
-  // (clipCount) => boolean: true while some WhatsApp line can take a delivery
-  // of that many clips. Defaults to always-available so callers that don't
-  // pass it keep working.
+  // (clipCount, {pass}) => boolean: true while some WhatsApp line can take a
+  // delivery of that many clips for a free user (or, with pass, a pass
+  // holder). Defaults to always-available so callers that don't pass it keep
+  // working.
   isDeliveryAvailable = () => true,
   // (purchaseToken) => Promise<passKey|null>: the X-StatusDrop-Pass header,
   // confirmed with Google Play. Without a pass a code is a free code.
@@ -362,7 +392,7 @@ function registerMobileUploadRoutes(app, {
 }) {
   const store = new MobileUploadStore({ deleteFromR2, logger });
 
-  app.post('/api/mobile/sessions', limiter, (req, res) => {
+  app.post('/api/mobile/sessions', limiter, async (req, res) => {
     try {
       const appVersion = req.get('x-statusdrop-version');
       if (blockOutdatedApps && isOutdatedAppVersion(appVersion)) {
@@ -372,7 +402,10 @@ function registerMobileUploadRoutes(app, {
         throw new MobileUploadError(426, OUTDATED_APP_MESSAGE);
       }
       const manifest = validateMobileManifest(req.body);
-      requireDeliveryAvailable(isDeliveryAvailable, manifest.clips.length);
+      await requireDeliveryAvailable(isDeliveryAvailable, manifest.clips.length, {
+        getPassKey: () => resolvePass(req.get('x-statusdrop-pass')),
+        passMayFollow: sendsPassOnlyAtFinalize(appVersion),
+      });
       const { session, token } = store.create(manifest);
       const origin = `${req.protocol}://${req.get('host')}`;
       return res.status(201).json({
@@ -525,13 +558,16 @@ function registerMobileUploadRoutes(app, {
       if (session.slots.some((slot) => slot.status !== 'uploaded' || !slot.key || !slot.url)) {
         throw new MobileUploadError(409, 'Upload every clip before finalizing.');
       }
-      // Checked again here: WhatsApp may have dropped while the clips uploaded.
-      // The session stays 'uploading', so the app can finalize again later.
-      requireDeliveryAvailable(isDeliveryAvailable, session.slots.length);
-
       session.state = 'finalizing';
       session.inFlight += 1;
       countedInFlight = true;
+      const passKey = await resolvePass(req.get('x-statusdrop-pass'));
+      // Checked again here: WhatsApp may have dropped while the clips uploaded.
+      // The session goes back to 'uploading', so the app can finalize again.
+      await requireDeliveryAvailable(isDeliveryAvailable, session.slots.length, {
+        getPassKey: async () => passKey,
+      });
+
       const files = session.slots.map((slot) => ({
         fileName: slot.key,
         url: slot.url,
@@ -539,7 +575,6 @@ function registerMobileUploadRoutes(app, {
       }));
       const appVersion = req.get('x-statusdrop-version');
       const appOutdated = isOutdatedAppVersion(appVersion);
-      const passKey = await resolvePass(req.get('x-statusdrop-pass'));
       logger.log(`Mobile delivery: ${files.length} clip(s) from app ${appOutdated ? `${appVersion || 'before 1.1.2'} (outdated)` : appVersion}${passKey ? ' with a pass' : ''}`);
       const delivery = await createDeliverySession(files, '', null, [], { appOutdated, passKey });
       const pass = passKey ? passStatus(passKey) : null;
@@ -567,6 +602,9 @@ function registerMobileUploadRoutes(app, {
 module.exports = {
   CURRENT_APP_VERSION,
   OUTDATED_APP_MESSAGE,
+  FREE_DELIVERY_PAUSED_MESSAGE,
+  sendsPassOnlyAtFinalize,
+  requireDeliveryAvailable,
   DELIVERY_UNAVAILABLE_MESSAGE,
   isOutdatedAppVersion,
   MAX_MOBILE_CLIPS,

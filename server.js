@@ -54,6 +54,7 @@ const {
   registerMobileUploadRoutes,
   MobileUploadError,
   DELIVERY_UNAVAILABLE_MESSAGE,
+  FREE_DELIVERY_PAUSED_MESSAGE,
   CURRENT_APP_VERSION,
 } = require('./src/server/mobileUpload');
 const { registerWebRetirement } = require('./src/server/webRetirement');
@@ -886,10 +887,11 @@ function cloudReservedMessages() {
 }
 
 // Room in the Cloud API budget for a new delivery of `clipCount` clips?
-// fallback: only the monthly budget counts (see CLOUD_FALLBACK).
-function cloudCanTake(clipCount = 1, { fallback = false } = {}) {
+// fallback: only the monthly budget counts (see CLOUD_FALLBACK). pass: a pass
+// holder's delivery, which may use paid messages (CLOUD_PAID_MESSAGES).
+function cloudCanTake(clipCount = 1, { fallback = false, pass = false } = {}) {
   return !!CLOUD_BUDGET
-    && CLOUD_BUDGET.canSpend(clipCount, cloudReservedMessages(), { ignoreDaily: fallback });
+    && CLOUD_BUDGET.canSpend(clipCount, cloudReservedMessages(), { ignoreDaily: fallback, pass });
 }
 
 function baileysReady() {
@@ -907,28 +909,31 @@ function cloudFallbackActive() {
 //   3. Cloud API again when no Baileys number works, using the rest of the
 //      month's free messages
 // Clips over the Cloud API's 16 MiB limit skip step 1 and go to Baileys.
+// In step 3 a pass holder (pass) may also use paid messages.
 // Returns { line, fallback } or null when nothing can deliver.
-function chooseDeliveryLine(files) {
+function chooseDeliveryLine(files, { pass = false } = {}) {
   const clips = files.length;
   const oversized = files.some((file) => Number(file.sizeBytes) > CLOUD_VIDEO_MAX_BYTES);
   const cloudUp = !!CLOUD_LINE && isLineReady(CLOUD_LINE);
   if (cloudUp && !oversized && cloudCanTake(clips)) return { line: CLOUD_LINE, fallback: false };
   const baileys = pickDeliveryLine(BAILEYS_DELIVERY_LINES, activeDeliveriesOn);
   if (baileys) return { line: baileys, fallback: false };
-  if (cloudFallbackActive() && cloudCanTake(oversized ? 1 : clips, { fallback: true })) {
+  if (cloudFallbackActive() && cloudCanTake(oversized ? 1 : clips, { fallback: true, pass })) {
     // An oversized code here only gets the one-message "too large" notice.
     return { line: CLOUD_LINE, fallback: true };
   }
   return null;
 }
 
-// True while some line can take a delivery of `clipCount` clips. The mobile
-// routes refuse new uploads with 503 otherwise.
-function isWhatsAppDeliveryAvailable(clipCount = 1) {
+// True while some line can take a delivery of `clipCount` clips, for a free
+// user or (pass) a pass holder. The mobile routes refuse new uploads
+// otherwise: free users with FREE_DELIVERY_PAUSED_MESSAGE when only pass
+// holders can still get one, everyone with 503 when nobody can.
+function isWhatsAppDeliveryAvailable(clipCount = 1, { pass = false } = {}) {
   const cloudUp = !!CLOUD_LINE && isLineReady(CLOUD_LINE);
   if (cloudUp && cloudCanTake(clipCount)) return true;
   if (baileysReady()) return true;
-  return cloudFallbackActive() && cloudCanTake(clipCount, { fallback: true });
+  return cloudFallbackActive() && cloudCanTake(clipCount, { fallback: true, pass });
 }
 
 // Open (not yet delivered) activation codes pointed at this line.
@@ -1293,8 +1298,12 @@ function createDeliverySession(files, caption = '', preferredCode = null, assetK
   // Cloud API's free share first, then Baileys, then Cloud API as a fallback
   // (chooseDeliveryLine). The mobile routes check isWhatsAppDeliveryAvailable()
   // first; this catches a line that dropped or filled up in between.
-  const choice = chooseDeliveryLine(files);
+  const choice = chooseDeliveryLine(files, { pass: Boolean(passKey) });
   if (!choice) {
+    // Only pass holders can get a delivery right now (paid Cloud API messages).
+    if (!passKey && chooseDeliveryLine(files, { pass: true })) {
+      throw new MobileUploadError(402, FREE_DELIVERY_PAUSED_MESSAGE);
+    }
     throw new MobileUploadError(503, DELIVERY_UNAVAILABLE_MESSAGE);
   }
   const { line } = choice;
@@ -1872,11 +1881,13 @@ async function handleIncomingMessage(line, from, text) {
   // so it stays quiet.
   if (line.kind === 'cloud') {
     // A code held at the free limit gave up its reserved messages.
+    // A pass holder's code may use paid messages (CLOUD_PAID_MESSAGES).
+    const pass = Boolean(session.passKey);
     const room = session.lineId === line.id && !session.quotaHeld
-      ? CLOUD_BUDGET.canSpend(0, cloudReservedMessages(), { ignoreDaily: true })
-      : cloudCanTake(session.files.length, { fallback: session.quotaHeld || cloudFallbackActive() });
+      ? CLOUD_BUDGET.canSpend(0, cloudReservedMessages(), { ignoreDaily: true, pass })
+      : cloudCanTake(session.files.length, { fallback: session.quotaHeld || cloudFallbackActive(), pass });
     if (!room) {
-      console.warn(`${lineTag(line)} Not delivering ${code}: ${CLOUD_BUDGET.pausedReason(cloudReservedMessages()) || 'message budget full'} (${CLOUD_BUDGET.summary()})`);
+      console.warn(`${lineTag(line)} Not delivering ${code}: ${CLOUD_BUDGET.pausedReason(cloudReservedMessages(), { pass }) || 'message budget full'} (${CLOUD_BUDGET.summary()})`);
       return;
     }
   }
@@ -2791,7 +2802,7 @@ Local: http://localhost:${PORT}
     }, CLOUD_CHECK_INTERVAL_MS).unref();
     if (process.env.WHATSAPP_CLOUD_WABA_ID) CLOUD_BUDGET.setWabaId(process.env.WHATSAPP_CLOUD_WABA_ID);
     const perNumber = CODE_QUOTA?.enabled ? 'replaced by the code limits' : `${CLOUD_BUDGET.userDailyLimit || 'unlimited'} deliveries a day`;
-    console.log(`${lineTag(CLOUD_LINE)} Message budget: ${CLOUD_BUDGET.summary()} (timezone ${CLOUD_BUDGET.timeZone}), paid messages ${CLOUD_BUDGET.paidMessages ? 'on' : 'off'}, per number ${perNumber}. Countries this month: ${CLOUD_BUDGET.countrySummary()}`);
+    console.log(`${lineTag(CLOUD_LINE)} Message budget: ${CLOUD_BUDGET.summary()} (timezone ${CLOUD_BUDGET.timeZone}), paid messages ${CLOUD_BUDGET.paidMessages ? `for pass holders, up to ${CLOUD_BUDGET.limitFor(true)} a month` : 'off'}, per number ${perNumber}. Countries this month: ${CLOUD_BUDGET.countrySummary()}`);
     syncCloudUsageFromMeta().catch(() => {});
     setInterval(() => {
       syncCloudUsageFromMeta().catch(() => {});
