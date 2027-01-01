@@ -20,6 +20,10 @@ const path = require('path');
  *
  * Settings:
  *   CLOUD_MONTHLY_MESSAGE_BUDGET  default 950; raise it to allow paid messages
+ *   CLOUD_PAID_MESSAGES           'on': keep sending after Meta starts billing
+ *                                 (a payment method is set up), up to the
+ *                                 monthly budget. Off by default: the first
+ *                                 billed message pauses the line for the month.
  *   CLOUD_DAILY_MESSAGE_BUDGET    'auto' (default: spread the month), a number, or 'off'
  *   CLOUD_BUDGET_TZ               default Asia/Kolkata
  *   CLOUD_USAGE_FILE              where the counts are kept
@@ -87,6 +91,7 @@ function parseBudgetConfig(env = process.env) {
     userDailyLimit: userRaw === 'off' || userNumber === 0
       ? null
       : (Number.isFinite(userNumber) && userNumber > 0 ? userNumber : DEFAULT_USER_DAILY_DELIVERIES),
+    paidMessages: String(env.CLOUD_PAID_MESSAGES || '').trim().toLowerCase() === 'on',
     timeZone,
   };
 }
@@ -101,6 +106,9 @@ class CloudBudget {
     monthlyLimit = DEFAULT_MONTHLY_BUDGET,
     daily = 'auto',
     userDailyLimit = DEFAULT_USER_DAILY_DELIVERIES,
+    // True: Meta billing a message doesn't pause the line; only the monthly
+    // budget limits what is spent.
+    paidMessages = false,
     // Key for hashing phone numbers. A plain hash of a phone number can be
     // reversed by trying every number, so it is keyed with a server secret
     // that is not stored in the usage file.
@@ -114,6 +122,7 @@ class CloudBudget {
     this.monthlyLimit = monthlyLimit;
     this.daily = daily;
     this.userDailyLimit = userDailyLimit;
+    this.paidMessages = Boolean(paidMessages);
     this.hashKey = hashKey || 'statusdrop-cloud-users';
     this.timeZone = timeZone;
     this.now = now;
@@ -288,7 +297,7 @@ class CloudBudget {
   canSpend(count, reserved = 0, { ignoreDaily = false } = {}) {
     this._rollover();
     const s = this.state;
-    if (s.billableSeen) return false;
+    if (s.billableSeen && !this.paidMessages) return false;
     const need = Math.max(0, count) + Math.max(0, reserved);
     if (s.monthSent + need > this.monthlyLimit) return false;
     if (!ignoreDaily && s.dayLimit !== null && s.daySent + need > s.dayLimit) return false;
@@ -299,7 +308,7 @@ class CloudBudget {
   pausedReason(reserved = 0) {
     if (this.canSpend(1, reserved)) return null;
     const s = this.state;
-    if (s.billableSeen) return 'Meta reported a billable message';
+    if (s.billableSeen && !this.paidMessages) return 'Meta reported a billable message';
     if (s.monthSent + reserved + 1 > this.monthlyLimit) return `monthly budget of ${this.monthlyLimit} messages used`;
     return `today's share of the free messages (${s.dayLimit}) used`;
   }
@@ -328,12 +337,19 @@ class CloudBudget {
     return this.state.users.counts[key];
   }
 
-  /** Meta said a message was billed: stop for the rest of the month. */
+  /**
+   * Meta said a message was billed. Without paid messages the line stops for
+   * the rest of the month; with them it carries on up to the monthly budget.
+   */
   markBillable() {
     this._rollover();
     if (!this.state.billableSeen) {
       this.state.billableSeen = true;
-      this.logger.error('!!! [WA cloud] Meta reported a billable message: the free tier is used up. The Cloud API line is paused until next month.');
+      if (this.paidMessages) {
+        this.logger.log(`[WA cloud] Meta started billing: this month's free messages are used up. Paid messages are on, up to the monthly budget of ${this.monthlyLimit}.`);
+      } else {
+        this.logger.error('!!! [WA cloud] Meta reported a billable message: the free tier is used up. The Cloud API line is paused until next month.');
+      }
       this._scheduleSave();
     }
   }

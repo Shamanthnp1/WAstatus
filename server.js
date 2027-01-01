@@ -2791,7 +2791,7 @@ Local: http://localhost:${PORT}
     }, CLOUD_CHECK_INTERVAL_MS).unref();
     if (process.env.WHATSAPP_CLOUD_WABA_ID) CLOUD_BUDGET.setWabaId(process.env.WHATSAPP_CLOUD_WABA_ID);
     const perNumber = CODE_QUOTA?.enabled ? 'replaced by the code limits' : `${CLOUD_BUDGET.userDailyLimit || 'unlimited'} deliveries a day`;
-    console.log(`${lineTag(CLOUD_LINE)} Message budget: ${CLOUD_BUDGET.summary()} (timezone ${CLOUD_BUDGET.timeZone}), per number ${perNumber}. Countries this month: ${CLOUD_BUDGET.countrySummary()}`);
+    console.log(`${lineTag(CLOUD_LINE)} Message budget: ${CLOUD_BUDGET.summary()} (timezone ${CLOUD_BUDGET.timeZone}), paid messages ${CLOUD_BUDGET.paidMessages ? 'on' : 'off'}, per number ${perNumber}. Countries this month: ${CLOUD_BUDGET.countrySummary()}`);
     syncCloudUsageFromMeta().catch(() => {});
     setInterval(() => {
       syncCloudUsageFromMeta().catch(() => {});
